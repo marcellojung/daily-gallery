@@ -10,22 +10,34 @@
   python3 scripts/db.py export                  data/watched.js 다시 만들기
   python3 scripts/db.py stats                   날짜별 누적 현황 출력
   python3 scripts/db.py csv [파일]               영상 표를 CSV로 내보내기 (기본: data/videos.csv)
+  python3 scripts/db.py note < JSON             내 아이디어 추가·수정·삭제 (앱의 '+ 아이디어'가 이걸 부른다)
+       {"op":"add","text":"...","source_type":"video|infographic|free","source_id":"...","source_title":"...","quote":"..."}
+       {"op":"update","id":3,"text":"...","status":"open|done"}   {"op":"delete","id":3}
+  python3 scripts/db.py notes                   내 아이디어 목록 출력 (notes/ideas.md, data/notes.js 다시 쓰기)
 
 다른 도구로 열어보기: DB Browser for SQLite 등으로 data/gallery.db를 열면 된다.
 표: videos(영상), video_tags(종목·키워드), video_ideas(투자 아이디어), infographics(시황),
-    daily_summary(날짜별 영상 수·본 수 뷰)
+    daily_summary(날짜별 영상 수·본 수 뷰), notes(내가 직접 적은 투자 아이디어)
+
+내 아이디어는 DB에 저장되고, 바뀔 때마다 notes/ideas.md(사람이 읽는 백업, git에 들어감)와
+data/notes.js(페이지용)를 다시 쓴다.
 """
 import csv
 import json
+import re
 import os
 import sqlite3
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import DATA_DIR, VIDEO_ID_RE, ensure_dirs, now_kst  # noqa: E402
+from common import DATA_DIR, ROOT, VIDEO_ID_RE, ensure_dirs, now_kst  # noqa: E402
 
 DB_PATH = os.path.join(DATA_DIR, "gallery.db")
 WATCHED_JS = os.path.join(DATA_DIR, "watched.js")
+NOTES_JS = os.path.join(DATA_DIR, "notes.js")
+NOTES_MD = os.path.join(ROOT, "notes", "ideas.md")
+NOTE_SOURCES = ("video", "infographic", "free")
+NOTE_MAX = 4000
 SCHEMA_VERSION = "1"
 
 SCHEMA = """
@@ -62,6 +74,19 @@ CREATE TABLE IF NOT EXISTS infographics (
   first_seen_at TEXT,
   updated_at    TEXT
 );
+CREATE TABLE IF NOT EXISTS notes (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at    TEXT,
+  updated_at    TEXT,
+  text          TEXT NOT NULL,     -- 내가 적은 아이디어
+  source_type   TEXT,              -- video | infographic | free
+  source_id     TEXT,              -- 영상ID 또는 인포그래픽 날짜
+  source_title  TEXT,
+  source_url    TEXT,
+  quote         TEXT,              -- 담아온 원문(요약 속 아이디어 문장 등)
+  status        TEXT NOT NULL DEFAULT 'open'   -- open | done
+);
+CREATE INDEX IF NOT EXISTS notes_source ON notes(source_type, source_id);
 CREATE VIEW IF NOT EXISTS daily_summary AS
   SELECT date,
          COUNT(*) AS videos,
@@ -147,6 +172,94 @@ def export_watched(con):
     os.replace(tmp, WATCHED_JS)
 
 
+# ---------- 내 아이디어 ----------
+def all_notes(con):
+    return [dict(r) for r in con.execute("SELECT * FROM notes ORDER BY created_at DESC, id DESC")]
+
+
+def _clean(v, n=500):
+    return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(v or ""))[:n]
+
+
+def note_op(con, req):
+    op = req.get("op")
+    now = _now()
+    if op == "add":
+        text = _clean(req.get("text"), NOTE_MAX).strip()
+        if not text:
+            raise ValueError("내용이 비어 있어요")
+        st = req.get("source_type") if req.get("source_type") in NOTE_SOURCES else "free"
+        sid = _clean(req.get("source_id"), 40)
+        if st == "video" and not VIDEO_ID_RE.match(sid):
+            st, sid = "free", ""
+        url = _clean(req.get("source_url"), 300)
+        if url and not url.startswith("https://"):
+            url = ""
+        cur = con.execute("""INSERT INTO notes (created_at, updated_at, text, source_type, source_id, source_title, source_url, quote)
+                             VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                          (now, now, text, st, sid, _clean(req.get("source_title"), 300), url, _clean(req.get("quote"), 1000)))
+        nid = cur.lastrowid
+    elif op in ("update", "delete"):
+        nid = int(req.get("id") or 0)
+        if not con.execute("SELECT 1 FROM notes WHERE id = ?", (nid,)).fetchone():
+            raise ValueError("없는 아이디어예요: %s" % nid)
+        if op == "delete":
+            con.execute("DELETE FROM notes WHERE id = ?", (nid,))
+            return {"ok": True, "deleted": nid}
+        if "text" in req:
+            text = _clean(req.get("text"), NOTE_MAX).strip()
+            if not text:
+                raise ValueError("내용이 비어 있어요")
+            con.execute("UPDATE notes SET text = ?, updated_at = ? WHERE id = ?", (text, now, nid))
+        if req.get("status") in ("open", "done"):
+            con.execute("UPDATE notes SET status = ?, updated_at = ? WHERE id = ?", (req["status"], now, nid))
+    else:
+        raise ValueError("알 수 없는 작업: %s" % op)
+    return {"ok": True, "note": dict(con.execute("SELECT * FROM notes WHERE id = ?", (nid,)).fetchone())}
+
+
+def export_notes(con):
+    notes = all_notes(con)
+    payload = json.dumps(notes, ensure_ascii=False).replace("</", "<\\/")
+    tmp = NOTES_JS + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write("window.NOTES = %s;\n" % payload)
+    os.replace(tmp, NOTES_JS)
+    # 사람이 읽는 백업 (git에 들어감)
+    os.makedirs(os.path.dirname(NOTES_MD), exist_ok=True)
+    if not notes and os.path.exists(NOTES_MD):
+        with open(NOTES_MD, encoding="utf-8") as f:
+            if "\n- [" in f.read():
+                return  # DB가 비어 있는데 백업에는 아이디어가 있으면 백업을 지우지 않는다(DB를 잃어버린 경우)
+    lines = ["# 내 투자 아이디어", "",
+             "> 데일리 갤러리 앱에서 추가한 아이디어를 자동으로 옮겨 적은 파일이에요. "
+             "여기서 고쳐도 다음 저장 때 덮어써지니, 고칠 때는 앱의 '내 아이디어' 탭에서 고쳐 주세요.", ""]
+    day = None
+    for n in notes:
+        d = (n["created_at"] or "")[:10]
+        if d != day:
+            lines += ["", "## " + d, ""]
+            day = d
+        body = n["text"].replace("\r", "").split("\n")
+        lines.append("- [%s] %s" % ("x" if n["status"] == "done" else " ", body[0]))
+        lines += ["  " + l for l in body[1:]]
+        if n.get("quote"):
+            lines.append("  > " + n["quote"].replace("\n", " "))
+        if n["source_type"] == "video":
+            src = "유튜브 · %s" % (n["source_title"] or n["source_id"])
+            if n.get("source_url"):
+                src = "[%s](%s)" % (src, n["source_url"])
+        elif n["source_type"] == "infographic":
+            src = "시황 인포그래픽 %s" % n["source_id"]
+        else:
+            src = ""
+        lines.append("  <sub>%s%s</sub>" % ((n["created_at"] or "")[11:16], " · " + src if src else ""))
+    tmp = NOTES_MD + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines).rstrip() + "\n")
+    os.replace(tmp, NOTES_MD)
+
+
 def set_watched(con, vid, on):
     cur = con.execute("UPDATE videos SET watched = ?, watched_at = ? WHERE id = ?",
                       (1 if on else 0, _now() if on else None, vid))
@@ -171,8 +284,23 @@ def main(argv):
                 print("DB에 없는 영상이에요: " + argv[1], file=sys.stderr)
                 return 1
             print("ok")
+        elif cmd == "note":
+            try:
+                req = json.loads(sys.stdin.read() or "{}")
+                with con:
+                    res = note_op(con, req)
+            except (ValueError, TypeError, sqlite3.Error) as exc:
+                print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+                return 1
+            export_notes(con)
+            print(json.dumps(res, ensure_ascii=False))
+        elif cmd == "notes":
+            export_notes(con)
+            for n in all_notes(con):
+                print("%s  %s  %s" % (n["created_at"][:16], "완료" if n["status"] == "done" else "    ", n["text"].split("\n")[0][:80]))
         elif cmd == "export":
             export_watched(con)
+            export_notes(con)
             print("watched.js 갱신")
         elif cmd == "stats":
             for d in daily(con, 1000):

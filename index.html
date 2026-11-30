@@ -131,6 +131,58 @@
   .warn.fail .upd-btn { background: var(--warn); border-color: var(--warn); }
   .upd-msg { color: var(--muted); font-size: 12.5px; }
   @keyframes spin { to { transform: rotate(360deg); } }
+  /* 내 아이디어 */
+  .fab { position: fixed; right: 22px; bottom: 22px; z-index: 20; border: 0; border-radius: 999px; padding: 12px 18px; font: inherit; font-weight: 700;
+         font-size: 14.5px; background: var(--accent); color: #fff; cursor: pointer; box-shadow: 0 6px 20px rgba(0,0,0,.18); }
+  .fab:hover { filter: brightness(1.08); }
+  .add-btn { border: 1px solid var(--accent); background: transparent; color: var(--accent); border-radius: 999px; padding: 2px 10px;
+             font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .add-btn:hover { background: var(--accent); color: #fff; }
+  .meta .add-btn { margin-left: 4px; }
+  .meta .seen-btn { margin-left: auto; }
+  .mine { font-size: 12px; color: var(--accent); font-weight: 700; text-decoration: none; white-space: nowrap; }
+  .ideas li { position: relative; }
+  .grab { margin-left: 6px; border: 0; background: transparent; color: var(--accent); font: inherit; font-size: 12px; font-weight: 700;
+          cursor: pointer; opacity: .55; padding: 0 2px; }
+  .ideas li:hover .grab, .grab:focus { opacity: 1; }
+  .grab.got { opacity: 1; color: var(--muted); cursor: default; }
+  .card.focus { box-shadow: 0 0 0 2px var(--accent), var(--shadow); }
+  .nm-back { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.35); display: flex; align-items: flex-start; justify-content: center; padding: 10vh 16px 16px; }
+  .nm { width: min(560px, 100%); background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 16px; padding: 18px;
+        box-shadow: 0 20px 60px rgba(0,0,0,.3); display: grid; gap: 10px; }
+  .nm-h { display: flex; justify-content: space-between; align-items: center; font-size: 16px; }
+  .nm-h button { border: 0; background: transparent; color: var(--muted); font-size: 18px; cursor: pointer; }
+  .nm-src { font-size: 13px; color: var(--muted); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .nm-src b { color: var(--ink); font-weight: 600; }
+  .nm-src button { border: 0; background: transparent; color: var(--muted); text-decoration: underline; font: inherit; font-size: 12px; cursor: pointer; }
+  .nm blockquote, .note blockquote { margin: 0; padding: 6px 10px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 6px 6px 0; font-size: 13.5px; color: var(--ink); }
+  .nm textarea { width: 100%; min-height: 120px; resize: vertical; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+                 font: inherit; font-size: 15px; background: var(--bg); color: var(--ink); }
+  .nm textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .nm-f { display: flex; align-items: center; gap: 8px; }
+  .nm-f .hint { margin-right: auto; color: var(--muted); font-size: 12px; }
+  .btn { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 999px; padding: 7px 16px; font: inherit; font-size: 14px; cursor: pointer; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+  .btn:disabled { opacity: .6; cursor: default; }
+  .nm .err { color: var(--warn); font-size: 13px; }
+  .toast { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 60; background: var(--ink); color: var(--bg);
+           padding: 10px 16px; border-radius: 999px; font-size: 14px; box-shadow: 0 6px 20px rgba(0,0,0,.2); }
+  .toast a { color: inherit; font-weight: 700; margin-left: 8px; }
+  .notes { display: grid; gap: 10px; }
+  .note { display: grid; grid-template-columns: 22px minmax(0,1fr) auto; gap: 10px; align-items: start; background: var(--panel);
+          border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; box-shadow: var(--shadow); }
+  .note input[type=checkbox] { width: 17px; height: 17px; margin-top: 3px; accent-color: var(--accent); cursor: pointer; }
+  .note .text { white-space: pre-wrap; word-break: break-word; font-size: 15px; }
+  .note.done .text { color: var(--muted); text-decoration: line-through; }
+  .note blockquote { margin-top: 6px; }
+  .note .src { font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+  .note .src a { color: var(--accent); }
+  .note .act { display: flex; gap: 4px; }
+  .note .act button { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; padding: 2px 6px; border-radius: 6px; }
+  .note .act button:hover { background: var(--bg); color: var(--ink); }
+  .note .act button.sure { background: var(--warn-soft); color: var(--warn); font-weight: 700; }
+  details.auto { margin-top: 26px; }
+  details.auto > summary { font-size: 14px; margin-bottom: 10px; }
   .warn { background: var(--warn-soft); color: var(--warn); padding: 8px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 14px; }
 </style>
 </head>
@@ -142,15 +194,17 @@
       <a href="#info" data-tab="info">시황 인포그래픽</a>
       <a href="#yt" data-tab="yt">유튜브 요약</a>
       <a href="#db" data-tab="db">데이터 표</a>
-      <a href="#ideas" data-tab="ideas">아이디어 모음</a>
+      <a href="#ideas" data-tab="ideas">내 아이디어</a>
     </nav>
     <div class="status" id="status"></div>
   </div>
 </header>
 <main id="main"></main>
+<button class="fab" id="fab" data-note-add title="지금 보고 있는 것에 대한 아이디어를 바로 적어 두기">＋ 아이디어</button>
 
 <script src="data/gallery-data.js"></script>
 <script src="data/watched.js"></script>
+<script src="data/notes.js"></script>
 <script>
 (function () {
   var G = window.GALLERY || { infographics: [], videos: [], fetch_status: null, built_at: "" };
@@ -174,6 +228,141 @@
     } catch (e) {}
   }
   function isSeen(v) { return !!watched[v.id]; }
+
+  // ---------- 내 아이디어 ----------
+  // 앱에서는 data/gallery.db(notes 표)에 저장되고 notes/ideas.md로도 옮겨 적힌다. 브라우저로 열면 이 브라우저에만 저장.
+  var NOTES_KEY = "dailyGallery.notes";
+  var notes = (window.NOTES || []).slice();
+  if (!native) {
+    try { notes = JSON.parse(localStorage.getItem(NOTES_KEY) || "null") || notes; } catch (e) {}
+  }
+  var noteReq = 0, notePending = {};
+  function saveLocalNotes() { try { localStorage.setItem(NOTES_KEY, JSON.stringify(notes)); } catch (e) {} }
+  function nowIso() {
+    var d = new Date(Date.now() + 9 * 3600 * 1000); // 한국시간
+    return d.toISOString().slice(0, 19) + "+09:00";
+  }
+  function noteCall(payload, cb) {
+    if (native) {
+      var req = ++noteReq; notePending[req] = cb;
+      window.webkit.messageHandlers.gallery.postMessage({ action: "note", req: req, payload: payload });
+      return;
+    }
+    // 브라우저: localStorage
+    var res = { ok: true };
+    if (payload.op === "add") {
+      var n = { id: "l" + Date.now(), created_at: nowIso(), updated_at: nowIso(), text: payload.text, source_type: payload.source_type || "free",
+                source_id: payload.source_id || "", source_title: payload.source_title || "", source_url: payload.source_url || "", quote: payload.quote || "", status: "open" };
+      notes.unshift(n); res.note = n;
+    } else {
+      var i = notes.findIndex(function (x) { return String(x.id) === String(payload.id); });
+      if (i < 0) res = { ok: false, error: "없는 아이디어예요" };
+      else if (payload.op === "delete") { notes.splice(i, 1); res.deleted = payload.id; }
+      else { if ("text" in payload) notes[i].text = payload.text; if (payload.status) notes[i].status = payload.status; notes[i].updated_at = nowIso(); res.note = notes[i]; }
+    }
+    saveLocalNotes();
+    setTimeout(function () { cb(res); }, 0);
+  }
+  window.onNoteSaved = function (req, res) {
+    var cb = notePending[req]; delete notePending[req];
+    if (!cb) return;
+    if (res && res.ok) {
+      if (res.note) {
+        var i = notes.findIndex(function (x) { return String(x.id) === String(res.note.id); });
+        if (i < 0) notes.unshift(res.note); else notes[i] = res.note;
+      }
+      if (res.deleted != null) notes = notes.filter(function (x) { return String(x.id) !== String(res.deleted); });
+    }
+    cb(res || { ok: false });
+  };
+  function notesFor(type, id) { return notes.filter(function (n) { return n.source_type === type && n.source_id === id; }); }
+  function videoById(id) { return G.videos.filter(function (v) { return v.id === id; })[0]; }
+  function infoByDate(d) { return G.infographics.filter(function (x) { return x.date === d; })[0]; }
+
+  function toast(html) {
+    var old = document.querySelector(".toast"); if (old) old.remove();
+    var t = document.createElement("div"); t.className = "toast"; t.innerHTML = html;
+    document.body.appendChild(t);
+    setTimeout(function () { t.remove(); }, 3200);
+  }
+
+  // 출처(context): {source_type, source_id, source_title, source_url, quote}
+  function contextFrom(el) {
+    var ctx = { source_type: "free", source_id: "", source_title: "", source_url: "", quote: "" };
+    var vid = el && el.getAttribute("data-vid"), day = el && el.getAttribute("data-info");
+    if (!vid && !day && el && el.classList.contains("fab")) {
+      var tab = (location.hash.replace(/^#/, "").split("/")[0]) || "info";
+      if (tab === "info" && state.infoDate) day = state.infoDate;
+    }
+    if (vid) {
+      var v = videoById(vid);
+      if (v) ctx = { source_type: "video", source_id: v.id, source_title: v.channel + " · " + v.title, source_url: v.url, quote: "" };
+    } else if (day) {
+      var x = infoByDate(day);
+      ctx = { source_type: "infographic", source_id: day, source_title: x ? x.headline : "", source_url: "", quote: "" };
+    }
+    if (el && el.getAttribute("data-quote")) ctx.quote = el.getAttribute("data-quote");
+    return ctx;
+  }
+  function srcLabel(n) {
+    if (n.source_type === "video") return "유튜브 · " + (n.source_title || n.source_id);
+    if (n.source_type === "infographic") return "시황 " + dayLabel(n.source_id) + (n.source_title ? " · " + n.source_title : "");
+    return "";
+  }
+
+  var modal = null;
+  function openNoteModal(ctx, editNote) {
+    closeNoteModal();
+    var editing = !!editNote;
+    var c = editing ? editNote : ctx;
+    var back = document.createElement("div");
+    back.className = "nm-back"; back.id = "nm";
+    back.innerHTML = '<div class="nm" role="dialog" aria-modal="true" aria-label="아이디어">' +
+      '<div class="nm-h"><b>' + (editing ? "아이디어 고치기" : "아이디어 추가") + '</b><button type="button" data-nm="close" aria-label="닫기">✕</button></div>' +
+      (c.source_type && c.source_type !== "free" ? '<div class="nm-src">출처 <b>' + esc(srcLabel(c)) + "</b>" + (editing ? "" : '<button type="button" data-nm="nosrc">출처 빼기</button>') + "</div>" : "") +
+      (c.quote ? "<blockquote>" + esc(c.quote) + "</blockquote>" : "") +
+      '<textarea placeholder="떠오른 생각, 확인해 볼 것, 관련 종목…">' + esc(editing ? editNote.text : "") + "</textarea>" +
+      '<div class="err" hidden></div>' +
+      '<div class="nm-f"><span class="hint">⌘Enter 저장 · Esc 닫기</span><button type="button" class="btn" data-nm="close">취소</button><button type="button" class="btn primary" data-nm="save">저장</button></div></div>';
+    document.body.appendChild(back);
+    modal = { el: back, ctx: ctx, edit: editNote };
+    var ta = back.querySelector("textarea");
+    ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+    back.addEventListener("click", function (e) {
+      if (e.target === back) { if (!ta.value.trim()) closeNoteModal(); return; }
+      var b = e.target.closest("[data-nm]"); if (!b) return;
+      var a = b.getAttribute("data-nm");
+      if (a === "close") closeNoteModal();
+      else if (a === "nosrc") { modal.ctx = { source_type: "free", source_id: "", source_title: "", source_url: "", quote: modal.ctx.quote }; var sEl = back.querySelector(".nm-src"); if (sEl) sEl.remove(); ta.focus(); }
+      else if (a === "save") submitNote();
+    });
+    ta.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submitNote(); }
+    });
+  }
+  function closeNoteModal() { if (modal) { modal.el.remove(); modal = null; } }
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && modal) closeNoteModal(); });
+  function submitNote() {
+    if (!modal) return;
+    var m = modal, ta = m.el.querySelector("textarea"), text = ta.value.trim(), err = m.el.querySelector(".err"), btn = m.el.querySelector('[data-nm="save"]');
+    if (!text) { err.hidden = false; err.textContent = "내용을 적어 주세요."; ta.focus(); return; }
+    btn.disabled = true; btn.textContent = "저장 중…";
+    var payload = m.edit ? { op: "update", id: m.edit.id, text: text }
+      : { op: "add", text: text, source_type: m.ctx.source_type, source_id: m.ctx.source_id, source_title: m.ctx.source_title, source_url: m.ctx.source_url, quote: m.ctx.quote };
+    noteCall(payload, function (res) {
+      if (!res.ok) { btn.disabled = false; btn.textContent = "저장"; err.hidden = false; err.textContent = "저장하지 못했어요: " + (res.error || "알 수 없는 오류"); return; }
+      closeNoteModal();
+      route(true);
+      toast(m.edit ? "고쳤어요" : "아이디어를 담았어요" + (location.hash.indexOf("#ideas") === 0 ? "" : '<a href="#ideas">모음에서 보기</a>'));
+    });
+  }
+  // '+ 아이디어' · '담기' 버튼 (어느 탭에서든)
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-note-add]");
+    if (!b || b.classList.contains("got")) return;
+    e.preventDefault();
+    openNoteModal(contextFrom(b));
+  });
   function setSeen(id, on) {
     if (on) watched[id] = new Date().toISOString(); else delete watched[id];
     if (native) {
@@ -209,9 +398,7 @@
     yt: { target: "youtube", label: "새 영상 확인·요약",
           hint: "구독 채널의 최근 24시간 새 영상을 확인해 요약하고 모든 탭을 갱신해요. 몇 분 걸릴 수 있어요." },
     db: { target: "rebuild", label: "표 다시 만들기",
-          hint: "저장된 요약 파일로 데이터 표를 다시 만들어요(몇 초). 새 영상까지 가져오려면 '유튜브 요약' 탭의 '새 영상 확인·요약'을 누르세요." },
-    ideas: { target: "rebuild", label: "아이디어 다시 모으기",
-             hint: "저장된 요약에서 투자 아이디어를 다시 모아요(몇 초). 새 영상은 '유튜브 요약' 탭에서 가져와요." }
+          hint: "저장된 요약 파일로 데이터 표를 다시 만들어요(몇 초). 새 영상까지 가져오려면 '유튜브 요약' 탭의 '새 영상 확인·요약'을 누르세요." }
   };
   function runMsg(cfg) {
     if (!runState.busy) return cfg.hint;
@@ -279,11 +466,14 @@
       return;
     }
     var cur = list.filter(function (x) { return x.date === date; })[0] || list[0];
+    state.infoDate = cur.date;
+    var mineN = notesFor("infographic", cur.date).length;
     var side = list.map(function (x) {
       return '<button data-date="' + x.date + '" class="' + (x.date === cur.date ? "on" : "") + '"><div class="d">' + esc(dayLabel(x.date)) + '</div><div class="h">' + esc(x.headline || "") + "</div></button>";
     }).join("");
     $main.innerHTML = updateBar("info") + '<div class="split"><div class="list" id="dates">' + side + '</div>' +
-      '<div class="frame"><div class="frame-top"><b>' + esc(dayLabel(cur.date)) + '</b><span><a href="' + ARTIFACT + '" target="_blank">Claude에서 최신본 ↗</a> &nbsp; <a href="' + esc(cur.file) + '" target="_blank">브라우저로 열기 ↗</a></span></div>' +
+      '<div class="frame"><div class="frame-top"><b>' + esc(dayLabel(cur.date)) + '</b><span>' + (mineN ? '<a class="mine" href="#ideas/infographic/' + esc(cur.date) + '">내 아이디어 ' + mineN + "</a> &nbsp; " : "") +
+      '<button class="add-btn" data-note-add data-info="' + esc(cur.date) + '">＋ 아이디어</button> &nbsp; <a href="' + ARTIFACT + '" target="_blank">Claude에서 최신본 ↗</a> &nbsp; <a href="' + esc(cur.file) + '" target="_blank">브라우저로 열기 ↗</a></span></div>' +
       '<iframe src="' + esc(cur.file) + '" title="' + esc(cur.date) + ' 인포그래픽"></iframe></div></div>';
     document.getElementById("dates").onclick = function (e) {
       var b = e.target.closest("button"); if (b) location.hash = "info/" + b.getAttribute("data-date");
@@ -304,11 +494,17 @@
     var src = v.status === "pending" ? '<span class="badge pending">요약 대기 중</span>'
       : v.source === "transcript" ? '<span class="badge">자막 기반 요약</span>'
       : v.source ? '<span class="badge">영상 설명 기반 요약</span>' : "";
-    var ideas = v.ideas.length ? '<div class="ideas"><b>투자 아이디어 · 체크포인트</b><ul>' + v.ideas.map(function (i) { return "<li>" + esc(i) + "</li>"; }).join("") + "</ul></div>" : "";
+    var mine = notesFor("video", v.id), got = {};
+    mine.forEach(function (n) { if (n.quote) got[n.quote] = 1; });
+    var ideas = v.ideas.length ? '<div class="ideas"><b>투자 아이디어 · 체크포인트</b><ul>' + v.ideas.map(function (i) {
+      return "<li>" + esc(i) + (got[i] ? '<button class="grab got" title="이미 담았어요">✓ 담음</button>'
+        : '<button class="grab" data-note-add data-vid="' + esc(v.id) + '" data-quote="' + esc(i) + '" title="내 아이디어로 담기">＋ 담기</button>') + "</li>";
+    }).join("") + "</ul></div>" : "";
     var tags = v.tags.length ? '<div class="tags">' + v.tags.map(function (t) { return '<span class="tag" data-tag="' + esc(t) + '">#' + esc(t) + "</span>"; }).join("") + "</div>" : "";
     var full = v.html ? '<details><summary>전체 요약 보기</summary><div class="full">' + v.html + "</div></details>" : "";
-    return '<article class="card' + (isSeen(v) ? " seen" : "") + '"><a class="thumb" href="' + esc(v.url) + '" target="_blank" rel="noopener"><img loading="lazy" src="' + thumb + '" alt=""></a><div>' +
-      '<div class="meta"><span class="ch">' + esc(v.channel) + "</span>" + (timeLabel(v.published) ? "<span>" + timeLabel(v.published) + " 업로드</span>" : "") + src + seenButton(v) + "</div>" +
+    return '<article class="card' + (isSeen(v) ? " seen" : "") + (state.focus === v.id ? " focus" : "") + '" id="v-' + esc(v.id) + '"><a class="thumb" href="' + esc(v.url) + '" target="_blank" rel="noopener"><img loading="lazy" src="' + thumb + '" alt=""></a><div>' +
+      '<div class="meta"><span class="ch">' + esc(v.channel) + "</span>" + (timeLabel(v.published) ? "<span>" + timeLabel(v.published) + " 업로드</span>" : "") + src + seenButton(v) + '<button class="add-btn" data-note-add data-vid="' + esc(v.id) + '">＋ 아이디어</button>' +
+        (mine.length ? '<a class="mine" href="#ideas/video/' + esc(v.id) + '">내 아이디어 ' + mine.length + "</a>" : "") + "</div>" +
       '<h3><a href="' + esc(v.url) + '" target="_blank" rel="noopener">' + esc(v.title) + "</a></h3>" +
       (v.one_liner ? '<p class="one">' + esc(v.one_liner) + "</p>" : "") + ideas + tags + full + "</div></article>";
   }
@@ -458,16 +654,96 @@
   }
   function keep(fn) { var y = window.scrollY; fn(); window.scrollTo(0, y); }
 
-  function renderIdeas() {
-    var rows = [];
-    G.videos.forEach(function (v) { v.ideas.forEach(function (i) { rows.push({ idea: i, v: v }); }); });
-    var q = state.ideaQ.toLowerCase();
-    var shown = rows.filter(function (r) { return !q || (r.idea + " " + r.v.title + " " + r.v.channel + " " + r.v.tags.join(" ")).toLowerCase().indexOf(q) !== -1; });
-    var html = shown.map(function (r) {
-      return '<div class="idea-row"><div class="when">' + esc(dayLabel(r.v.date)) + '</div><div><div>' + esc(r.idea) + '</div><div class="src">' + esc(r.v.channel) + ' · <a href="' + esc(r.v.url) + '" target="_blank" rel="noopener">' + esc(r.v.title) + "</a></div></div></div>";
+  function renderIdeas(filterType, filterId) {
+    if (filterType !== undefined) { state.nSrc = filterType ? "one" : "all"; state.nOne = filterType ? [filterType, filterId] : null; }
+    var q = (state.ideaQ || "").toLowerCase(), st = state.nStatus || "all", src = state.nSrc || "all";
+    var shown = notes.filter(function (n) {
+      if (st === "open" && n.status === "done") return false;
+      if (st === "done" && n.status !== "done") return false;
+      if (src === "one" && state.nOne && !(n.source_type === state.nOne[0] && n.source_id === state.nOne[1])) return false;
+      if (src === "video" && n.source_type !== "video") return false;
+      if (src === "infographic" && n.source_type !== "infographic") return false;
+      if (src === "free" && n.source_type !== "free") return false;
+      return !q || (n.text + " " + (n.quote || "") + " " + (n.source_title || "")).toLowerCase().indexOf(q) !== -1;
+    });
+    var openN = notes.filter(function (n) { return n.status !== "done"; }).length;
+    var chips = [["all", "전체 " + notes.length], ["open", "진행 중 " + openN], ["done", "완료 " + (notes.length - openN)]].map(function (o) {
+      return '<button class="chip ' + (st === o[0] ? "on" : "") + '" data-nst="' + o[0] + '">' + esc(o[1]) + "</button>";
+    }).join("") + '<span class="sep"></span>' + [["all", "모든 출처"], ["infographic", "시황"], ["video", "유튜브"], ["free", "메모"]].map(function (o) {
+      return '<button class="chip ' + (src === o[0] ? "on" : "") + '" data-nsrc="' + o[0] + '">' + esc(o[1]) + "</button>";
+    }).join("") + (src === "one" && state.nOne ? '<button class="chip on" data-nsrc="all">' + esc(srcLabel({ source_type: state.nOne[0], source_id: state.nOne[1],
+      source_title: (state.nOne[0] === "video" && videoById(state.nOne[1])) ? videoById(state.nOne[1]).title : "" })).slice(0, 40) + " ✕</button>" : "");
+    var body = "", day = null;
+    shown.forEach(function (n) {
+      var d = (n.created_at || "").slice(0, 10);
+      if (d !== day) { body += '<div class="day">' + esc(dayLabel(d)) + "</div>"; day = d; }
+      var srcHtml = "";
+      if (n.source_type === "video") {
+        srcHtml = '유튜브 · <a href="#yt/' + esc(n.source_id) + '">' + esc(n.source_title || n.source_id) + "</a>" +
+          (n.source_url ? ' · <a href="' + esc(n.source_url) + '" target="_blank" rel="noopener">영상 ↗</a>' : "");
+      } else if (n.source_type === "infographic") {
+        srcHtml = '<a href="#info/' + esc(n.source_id) + '">시황 ' + esc(dayLabel(n.source_id)) + "</a>" + (n.source_title ? " · " + esc(n.source_title) : "");
+      }
+      body += '<article class="note' + (n.status === "done" ? " done" : "") + '"><input type="checkbox" data-ndone="' + esc(n.id) + '"' + (n.status === "done" ? " checked" : "") + ' title="완료 표시">' +
+        '<div><div class="text">' + esc(n.text) + "</div>" + (n.quote ? "<blockquote>" + esc(n.quote) + "</blockquote>" : "") +
+        '<div class="src">' + esc((n.created_at || "").slice(11, 16)) + (srcHtml ? " · " + srcHtml : "") + "</div></div>" +
+        '<div class="act"><button data-nedit="' + esc(n.id) + '">고치기</button><button data-ndel="' + esc(n.id) + '">삭제</button></div></article>';
+    });
+    if (!notes.length) body = '<div class="empty">아직 담은 아이디어가 없어요.<br>시황 인포그래픽이나 유튜브 요약을 보다가 <b>＋ 아이디어</b>를 누르거나,<br>요약 속 체크포인트 옆 <b>＋ 담기</b>를 누르면 여기에 모여요.</div>';
+    else if (!shown.length) body = '<div class="empty">조건에 맞는 아이디어가 없어요.</div>';
+    else body = '<div class="notes">' + body + "</div>";
+
+    // 요약에서 자동으로 뽑은 아이디어 (참고용, 접어 둠)
+    var auto = [];
+    G.videos.forEach(function (v) { v.ideas.forEach(function (i) { auto.push({ idea: i, v: v }); }); });
+    var autoShown = auto.filter(function (r) { return !q || (r.idea + " " + r.v.title + " " + r.v.channel).toLowerCase().indexOf(q) !== -1; });
+    var gotQ = {}; notes.forEach(function (n) { if (n.quote) gotQ[n.source_id + "|" + n.quote] = 1; });
+    var autoHtml = autoShown.slice(0, 300).map(function (r) {
+      var got = gotQ[r.v.id + "|" + r.idea];
+      return '<div class="idea-row"><div class="when">' + esc(dayLabel(r.v.date)) + '</div><div><div>' + esc(r.idea) +
+        (got ? ' <button class="grab got">✓ 담음</button>' : ' <button class="grab" data-note-add data-vid="' + esc(r.v.id) + '" data-quote="' + esc(r.idea) + '">＋ 담기</button>') +
+        '</div><div class="src">' + esc(r.v.channel) + ' · <a href="#yt/' + esc(r.v.id) + '">' + esc(r.v.title) + "</a></div></div></div>";
     }).join("");
-    $main.innerHTML = updateBar("ideas") + '<div class="toolbar"><span style="color:var(--muted);font-size:13.5px">영상 요약에서 뽑은 투자 아이디어 ' + rows.length + '개</span><input type="search" id="iq" placeholder="아이디어 검색 (예: HBM, 금리)" value="' + esc(state.ideaQ) + '"></div>' +
-      (shown.length ? '<div class="box">' + html + "</div>" : '<div class="empty">아직 모인 아이디어가 없어요.</div>');
+
+    $main.innerHTML = updateBar("ideas") +
+      '<div class="toolbar"><button class="btn primary" data-note-add>＋ 새 아이디어</button>' + chips +
+      '<input type="search" id="iq" placeholder="내 아이디어 검색" value="' + esc(state.ideaQ || "") + '"></div>' + body +
+      (auto.length ? '<details class="auto"' + (state.autoOpen ? " open" : "") + '><summary>요약에서 자동으로 뽑은 체크포인트 ' + auto.length + '개 — 마음에 드는 건 담아 두세요</summary>' +
+        (autoShown.length ? '<div class="box">' + autoHtml + "</div>" : '<div class="empty">검색에 맞는 체크포인트가 없어요.</div>') + "</details>" : "") +
+      (native ? "" : '<p class="note-hint" style="color:var(--muted);font-size:12.5px;margin-top:14px">브라우저로 열어서 아이디어는 이 브라우저에만 저장돼요. 맥 앱에서 담으면 DB와 <code>notes/ideas.md</code>에 저장됩니다.</p>');
+
+    var det = $main.querySelector("details.auto");
+    if (det) det.addEventListener("toggle", function () { state.autoOpen = det.open; });
+    $main.querySelector(".toolbar").onclick = function (e) {
+      var b = e.target.closest("[data-nst]"); if (b) { state.nStatus = b.getAttribute("data-nst"); renderIdeas(); return; }
+      b = e.target.closest("[data-nsrc]"); if (b) { state.nSrc = b.getAttribute("data-nsrc"); state.nOne = null; if (location.hash !== "#ideas") history.replaceState(null, "", "#ideas"); renderIdeas(); }
+    };
+    var list = $main.querySelector(".notes");
+    if (list) list.onclick = function (e) {
+      var cb = e.target.closest("[data-ndone]");
+      if (cb) {
+        var id = cb.getAttribute("data-ndone");
+        noteCall({ op: "update", id: isNaN(+id) ? id : +id, status: cb.checked ? "done" : "open" }, function (res) {
+          if (!res.ok) toast("저장하지 못했어요"); keep(renderIdeas);
+        });
+        return;
+      }
+      var ed = e.target.closest("[data-nedit]");
+      if (ed) { var n = notes.filter(function (x) { return String(x.id) === ed.getAttribute("data-nedit"); })[0]; if (n) openNoteModal(null, n); return; }
+      var del = e.target.closest("[data-ndel]");
+      if (del) {
+        if (!del.classList.contains("sure")) {
+          del.classList.add("sure"); del.textContent = "정말 삭제";
+          setTimeout(function () { if (del.isConnected) { del.classList.remove("sure"); del.textContent = "삭제"; } }, 3000);
+          return;
+        }
+        var did = del.getAttribute("data-ndel");
+        noteCall({ op: "delete", id: isNaN(+did) ? did : +did }, function (res) {
+          if (!res.ok) toast("삭제하지 못했어요"); else toast("삭제했어요");
+          keep(renderIdeas);
+        });
+      }
+    };
     var iq = document.getElementById("iq");
     iq.oninput = function () { state.ideaQ = iq.value; var pos = iq.selectionStart; renderIdeas(); var n = document.getElementById("iq"); n.focus(); n.setSelectionRange(pos, pos); };
   }
@@ -475,7 +751,20 @@
   function route(keepScroll) {
     var h = location.hash.replace(/^#/, ""), tab = h.split("/")[0] || "info", y = window.scrollY;
     document.querySelectorAll("nav a").forEach(function (a) { a.classList.toggle("on", a.getAttribute("data-tab") === tab); });
-    if (tab === "yt") renderYT(); else if (tab === "db") renderTable(); else if (tab === "ideas") renderIdeas(); else renderInfo(h.split("/")[1]);
+    var parts = h.split("/");
+    if (tab === "yt") {
+      state.focus = parts[1] || "";
+      if (state.focus && keepScroll !== true) { state.channel = "전체"; state.seen = "all"; state.q = ""; }
+      renderYT();
+    } else if (tab === "db") renderTable();
+    else if (tab === "ideas") { if (keepScroll === true) renderIdeas(); else renderIdeas(parts[1] ? parts[1] : null, parts[1] ? decodeURIComponent(parts.slice(2).join("/")) : null); }
+    else renderInfo(parts[1]);
+    var fab = document.getElementById("fab");
+    if (fab) fab.hidden = tab === "ideas";
+    if (tab === "yt" && state.focus && keepScroll !== true) {
+      var card = document.getElementById("v-" + state.focus);
+      if (card) { card.scrollIntoView({ block: "center" }); return; }
+    }
     window.scrollTo(0, keepScroll === true ? y : 0);
   }
   window.addEventListener("hashchange", function () { route(); });

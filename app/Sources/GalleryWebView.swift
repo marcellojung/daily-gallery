@@ -6,6 +6,7 @@ import AppKit
 /// 페이지 → 앱 (window.webkit.messageHandlers.gallery):
 ///   {action: "watch", id, on}       '봤어요' 표시 → scripts/db.py로 DB에 저장
 ///   {action: "update", target}      탭별 업데이트 버튼 → GalleryModel.runUpdate(target:)
+///   {action: "note", req, payload}  내 아이디어 추가·수정·삭제 → scripts/db.py note, 결과는 window.onNoteSaved(req, 결과)
 /// 앱 → 페이지: window.onUpdateState({busy, target, automatic, text})로 실행 중 상태(스피너)를 알려준다.
 struct GalleryWebView: NSViewRepresentable {
     let root: URL
@@ -88,6 +89,28 @@ struct GalleryWebView: NSViewRepresentable {
                 }
                 return
             }
+            if action == "note" {
+                guard let req = (body["req"] as? NSNumber)?.intValue,
+                      let payload = body["payload"] as? [String: Any],
+                      let input = try? JSONSerialization.data(withJSONObject: payload),
+                      let root = root else { return }
+                weak var web = message.webView
+                dbQueue.async {
+                    let (_, out) = Self.runDB(root: root, args: ["note"], input: input)
+                    // db.py가 돌려준 JSON을 한 번 검사하고 다시 직렬화해서 페이지에 넘긴다
+                    var result = "{\"ok\":false,\"error\":\"저장하지 못했어요\"}"
+                    if let data = out.data(using: .utf8),
+                       let obj = try? JSONSerialization.jsonObject(with: data),
+                       let clean = try? JSONSerialization.data(withJSONObject: obj),
+                       let json = String(data: clean, encoding: .utf8) {
+                        result = json
+                    }
+                    DispatchQueue.main.async {
+                        web?.evaluateJavaScript("window.onNoteSaved && window.onNoteSaved(\(req), \(result))", completionHandler: nil)
+                    }
+                }
+                return
+            }
             // {action: "watch", id: "<영상ID>", on: true/false}
             guard action == "watch",
                   let id = body["id"] as? String,
@@ -96,23 +119,30 @@ struct GalleryWebView: NSViewRepresentable {
             let on = (body["on"] as? Bool) ?? false
             weak var web = message.webView
             dbQueue.async {
-                let ok = Self.runDB(root: root, args: ["watch", id, on ? "on" : "off"])
+                let (ok, _) = Self.runDB(root: root, args: ["watch", id, on ? "on" : "off"])
                 DispatchQueue.main.async {
                     web?.evaluateJavaScript("window.onWatchSaved && window.onWatchSaved('\(id)', \(ok), \(on))", completionHandler: nil)
                 }
             }
         }
 
-        private static func runDB(root: URL, args: [String]) -> Bool {
+        /// scripts/db.py 실행. input은 표준입력으로 넘기고, (성공 여부, 표준출력)을 돌려준다.
+        private static func runDB(root: URL, args: [String], input: Data? = nil) -> (Bool, String) {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
             p.arguments = [root.appendingPathComponent("scripts/db.py").path] + args
             p.currentDirectoryURL = root
-            p.standardOutput = FileHandle.nullDevice
+            let outPipe = Pipe()
+            p.standardOutput = outPipe
             p.standardError = FileHandle.nullDevice
-            do { try p.run() } catch { return false }
+            let inPipe = Pipe()
+            p.standardInput = inPipe
+            do { try p.run() } catch { return (false, "") }
+            if let input = input { inPipe.fileHandleForWriting.write(input) }
+            try? inPipe.fileHandleForWriting.close()
+            let data = outPipe.fileHandleForReading.readDataToEndOfFile()
             p.waitUntilExit()
-            return p.terminationStatus == 0
+            return (p.terminationStatus == 0, String(decoding: data, as: UTF8.self))
         }
 
         // 인포그래픽 안의 링크 등 웹 주소 클릭은 브라우저로
