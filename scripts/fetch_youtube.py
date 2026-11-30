@@ -1,0 +1,290 @@
+#!/usr/bin/env python3
+"""맥에서 실행: channels.md의 채널 RSS를 확인해 새 영상을 youtube/queue/<id>.json으로 쌓는다.
+
+요약은 Claude 예약 작업이 queue를 읽어서 youtube/summaries/<날짜>/<id>.md로 저장한다.
+yt-dlp가 설치돼 있으면 자막(자동 자막 포함)도 함께 저장해 요약 품질을 높인다.
+
+사용:  python3 scripts/fetch_youtube.py            # 일반 실행
+       python3 scripts/fetch_youtube.py --lookback 48   # 최근 48시간까지 확인
+테스트용: DG_FEED_DIR=<폴더> 를 주면 네트워크 대신 <폴더>/<채널ID>.xml 을 읽는다.
+"""
+import argparse
+import glob
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import (CHANNELS_MD, DATA_DIR, KST, QUEUE_DIR, VIDEO_ID_RE, ensure_dirs,  # noqa: E402
+                    load_json, now_kst, parse_channels, save_json, summary_exists)
+
+NS = {"a": "http://www.w3.org/2005/Atom",
+      "yt": "http://www.youtube.com/xml/schemas/2015",
+      "media": "http://search.yahoo.com/mrss/"}
+SEEN_PATH = os.path.join(DATA_DIR, "youtube_seen.json")
+BACKFILL_PATH = os.path.join(DATA_DIR, "channel_backfill.json")  # 처음 가져온 채널 기록
+BACKFILL_HOURS = 72  # 새로 추가한 채널은 처음 한 번 최근 3일치까지 가져온다
+CACHE_PATH = os.path.join(DATA_DIR, "channel_cache.json")
+STATUS_PATH = os.path.join(DATA_DIR, "fetch_status.json")
+UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"
+MAX_TRANSCRIPT = 60000
+
+
+def log(msg):
+    line = "[%s] %s" % (now_kst().strftime("%Y-%m-%d %H:%M:%S"), msg)
+    print(line)
+    try:
+        with open(os.path.join(DATA_DIR, "fetch.log"), "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except OSError:
+        pass
+
+
+def curl(url, timeout=25):
+    """macOS 기본 curl 사용(파이썬 인증서 문제 회피)."""
+    r = subprocess.run(["curl", "-sSL", "--max-time", str(timeout), "-A", UA,
+                        "-H", "Accept-Language: ko-KR,ko;q=0.9", url],
+                       capture_output=True)
+    if r.returncode != 0:
+        raise RuntimeError("curl 실패(%s): %s" % (r.returncode, r.stderr.decode("utf-8", "ignore").strip()[:200]))
+    return r.stdout.decode("utf-8", "ignore")
+
+
+def resolve_channel_id(url):
+    html = curl(url)
+    for pat in (r'"externalId":"(UC[A-Za-z0-9_-]{22})"',
+                r'<meta itemprop="identifier" content="(UC[A-Za-z0-9_-]{22})"',
+                r'channel_id=(UC[A-Za-z0-9_-]{22})',
+                r'"browseId":"(UC[A-Za-z0-9_-]{22})"'):
+        m = re.search(pat, html)
+        if m:
+            return m.group(1)
+    return ""
+
+
+def read_feed(channel_id):
+    test_dir = os.environ.get("DG_FEED_DIR")
+    if test_dir:
+        with open(os.path.join(test_dir, channel_id + ".xml"), encoding="utf-8") as f:
+            return f.read()
+    return curl("https://www.youtube.com/feeds/videos.xml?channel_id=" + channel_id)
+
+
+def parse_feed(xml_text):
+    root = ET.fromstring(xml_text)
+    out = []
+    for e in root.findall("a:entry", NS):
+        vid = (e.findtext("yt:videoId", "", NS) or "").strip()
+        if not VIDEO_ID_RE.match(vid):
+            continue
+        link = e.find("a:link", NS)
+        href = link.get("href", "") if link is not None else ""
+        group = e.find("media:group", NS)
+        desc = group.findtext("media:description", "", NS) if group is not None else ""
+        out.append({
+            "id": vid,
+            "title": (e.findtext("a:title", "", NS) or "").strip(),
+            "published": (e.findtext("a:published", "", NS) or "").strip(),
+            "link": href,
+            "is_short": "/shorts/" in href,
+            "description": (desc or "").strip(),
+        })
+    return out
+
+
+def parse_time(s):
+    try:
+        return datetime.fromisoformat(s.replace("Z", "+00:00")).astimezone(KST)
+    except ValueError:
+        return None
+
+
+def find_ytdlp():
+    home = os.path.expanduser("~")
+    cands = [shutil.which("yt-dlp"), "/opt/homebrew/bin/yt-dlp", "/usr/local/bin/yt-dlp",
+             os.path.join(home, ".local/bin/yt-dlp")]
+    cands += sorted(glob.glob(os.path.join(home, "Library/Python/*/bin/yt-dlp")), reverse=True)
+    for p in cands:
+        if p and os.path.exists(p) and os.access(p, os.X_OK):
+            return p
+    return None
+
+
+def vtt_to_text(vtt):
+    lines, last = [], None
+    for raw in vtt.splitlines():
+        s = raw.strip()
+        if not s or s == "WEBVTT" or "-->" in s or s.startswith(("Kind:", "Language:", "NOTE")) or s.isdigit():
+            continue
+        s = re.sub(r"<[^>]+>", "", s).strip()
+        if not s or s == last or (lines and s in lines[-3:]):
+            continue
+        lines.append(s)
+        last = s
+    return " ".join(lines)
+
+
+# 자막 요청 줄이기: 언어를 하나씩 순서대로 시도하고, 영상 사이에 쉬고, 429면 잠시 기다렸다 한 번 더.
+# 한국어(원본·자동) 먼저, 없을 때만 영어. "ko.*"처럼 넓은 패턴은 번역 자막까지 여러 개 받아 429를 부르므로 쓰지 않는다.
+SUB_LANG_STEPS = ("ko,ko-orig,ko-KR", "en,en-orig")
+SUB_GAP_SEC = 4          # 자막 요청 사이 간격
+RETRY_WAIT_SEC = 45      # 429(요청 너무 많음)를 받으면 기다릴 시간
+_last_sub_request = [0.0]
+_rate_limited = [False]  # 이번 실행에서 재시도해도 429면 남은 영상은 자막을 건너뛴다(다음 업데이트에서 다시 시도)
+
+
+def _sub_wait():
+    gap = time.time() - _last_sub_request[0]
+    if gap < SUB_GAP_SEC:
+        time.sleep(SUB_GAP_SEC - gap)
+    _last_sub_request[0] = time.time()
+
+
+def _run_subs(ytdlp, video_id, langs, tmp):
+    _sub_wait()
+    r = subprocess.run([ytdlp, "--skip-download", "--write-subs", "--write-auto-subs",
+                        "--sub-langs", langs, "--sub-format", "vtt",
+                        "--sleep-subtitles", "2", "--retries", "2",
+                        "-q", "-o", os.path.join(tmp, "%(id)s.%(ext)s"),
+                        "https://www.youtube.com/watch?v=" + video_id],
+                       capture_output=True, timeout=180)
+    err = (r.stderr or b"").decode("utf-8", "ignore").strip().splitlines()
+    return glob.glob(os.path.join(tmp, "*.vtt")), (err[-1] if err else "")
+
+
+def fetch_transcript(ytdlp, video_id):
+    if not ytdlp:
+        return "", ""
+    if _rate_limited[0]:
+        log("자막 건너뜀 %s: 유튜브 요청 제한(429) 중 — 다음 업데이트에서 다시 시도" % video_id)
+        return "", ""
+    tmp = tempfile.mkdtemp(prefix="dg-sub-")
+    try:
+        files, last_err = [], ""
+        for langs in SUB_LANG_STEPS:
+            files, last_err = _run_subs(ytdlp, video_id, langs, tmp)
+            if not files and "429" in last_err:
+                log("유튜브 요청 제한(429) — %d초 기다렸다 다시 시도" % RETRY_WAIT_SEC)
+                time.sleep(RETRY_WAIT_SEC)
+                files, last_err = _run_subs(ytdlp, video_id, langs, tmp)
+                if not files and "429" in last_err:
+                    _rate_limited[0] = True
+                    break
+            if files:
+                break
+        files = sorted(files, key=lambda p: (".ko" not in p, "orig" in p, p))
+        if not files:
+            log("자막 없음 %s: %s" % (video_id, (last_err or "자막 파일이 없어요")[:200]))
+            return "", ""
+        with open(files[0], encoding="utf-8", errors="ignore") as f:
+            text = vtt_to_text(f.read())
+        lang = os.path.basename(files[0]).split(".")[-2]
+        return text[:MAX_TRANSCRIPT], lang
+    except (subprocess.SubprocessError, OSError) as exc:
+        log("자막 가져오기 실패 %s: %s" % (video_id, exc))
+        return "", ""
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def cleanup_queue():
+    for path in glob.glob(os.path.join(QUEUE_DIR, "*.json")):
+        vid = os.path.basename(path)[:-5]
+        if summary_exists(vid):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--lookback", type=int, default=24, help="몇 시간 전 영상까지 볼지 (기본 24)")
+    ap.add_argument("--include-shorts", action="store_true")
+    ap.add_argument("--no-build", action="store_true")
+    args = ap.parse_args(argv)
+
+    ensure_dirs()
+    seen = set(load_json(SEEN_PATH, []))
+    cache = load_json(CACHE_PATH, {})
+    backfilled = load_json(BACKFILL_PATH, {})
+    lookback = args.lookback
+    cutoff = now_kst() - timedelta(hours=lookback)
+    ytdlp = find_ytdlp()
+
+    with open(CHANNELS_MD, encoding="utf-8") as f:
+        channels = parse_channels(f.read())
+    status = {"ran_at": now_kst().isoformat(), "yt_dlp": bool(ytdlp), "channels": [], "queued": []}
+    log("수집 시작: 채널 %d개, 최근 %d시간, yt-dlp %s" % (len(channels), lookback, "있음" if ytdlp else "없음"))
+
+    for ch in channels:
+        cs = {"name": ch["name"], "ok": False, "new": 0}
+        try:
+            cid = ch["channel_id"] or cache.get(ch["url"], "")
+            if not cid:
+                cid = resolve_channel_id(ch["url"])
+                if not cid:
+                    raise RuntimeError("채널ID를 찾지 못했어요. channels.md에 UC로 시작하는 ID를 직접 적어주세요.")
+                cache[ch["url"]] = cid
+            cs["channel_id"] = cid
+            first = cid not in backfilled
+            ch_cutoff = min(cutoff, now_kst() - timedelta(hours=BACKFILL_HOURS)) if first else cutoff
+            for v in parse_feed(read_feed(cid)):
+                if summary_exists(v["id"]) or os.path.exists(os.path.join(QUEUE_DIR, v["id"] + ".json")):
+                    continue
+                if v["id"] in seen and not first:
+                    continue
+                if v["is_short"] and not args.include_shorts:
+                    seen.add(v["id"])
+                    continue
+                pub = parse_time(v["published"])
+                if pub is None or pub < ch_cutoff:
+                    seen.add(v["id"])  # 오래된 영상은 다시 보지 않음
+                    continue
+                transcript, lang = fetch_transcript(ytdlp, v["id"])
+                item = {
+                    "id": v["id"], "channel": ch["name"], "channel_id": cid,
+                    "title": v["title"],
+                    "url": "https://www.youtube.com/watch?v=" + v["id"],
+                    "published": pub.isoformat(),
+                    "description": v["description"][:6000],
+                    "transcript": transcript, "transcript_lang": lang,
+                    "queued_at": now_kst().isoformat(),
+                }
+                save_json(os.path.join(QUEUE_DIR, v["id"] + ".json"), item)
+                seen.add(v["id"])
+                cs["new"] += 1
+                status["queued"].append({"id": v["id"], "channel": ch["name"], "title": v["title"],
+                                         "transcript": bool(transcript)})
+                log("새 영상: [%s] %s (%s)" % (ch["name"], v["title"], "자막 있음" if transcript else "설명만"))
+            cs["ok"] = True
+            if first:
+                backfilled[cid] = now_kst().isoformat(timespec="seconds")
+                if cs["new"]:
+                    log("새 채널 [%s]: 최근 %d시간 영상까지 가져옴" % (ch["name"], BACKFILL_HOURS))
+        except Exception as exc:  # 채널 하나 실패해도 나머지는 계속
+            cs["error"] = str(exc)[:300]
+            log("채널 실패 [%s]: %s" % (ch["name"], exc))
+        status["channels"].append(cs)
+
+    save_json(SEEN_PATH, sorted(seen))
+    save_json(BACKFILL_PATH, backfilled)
+    save_json(CACHE_PATH, cache)
+    cleanup_queue()
+    save_json(STATUS_PATH, status)
+    log("수집 끝: 새 영상 %d개" % len(status["queued"]))
+
+    if not args.no_build:
+        import build
+        build.main()
+    return status
+
+
+if __name__ == "__main__":
+    main()

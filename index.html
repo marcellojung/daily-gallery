@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>데일리 갤러리 · 투자 아이디어 노트</title>
+<style>
+  :root {
+    --bg: #f6f4ef; --panel: #ffffff; --ink: #1d1c1a; --muted: #6b6760; --line: #e4e0d8;
+    --accent: #1f5f4a; --accent-soft: #e3efe9; --warn: #9a5b00; --warn-soft: #fbf0dc;
+    --radius: 12px; --shadow: 0 1px 2px rgba(0,0,0,.04), 0 4px 16px rgba(0,0,0,.04);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161615; --panel: #1f1f1d; --ink: #ecebe7; --muted: #a29e96; --line: #33322f;
+            --accent: #6cc3a0; --accent-soft: #1f3a30; --warn: #e3b25c; --warn-soft: #3a2f1c; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", system-ui, sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 88%, transparent);
+           backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+  .bar { max-width: 1280px; margin: 0 auto; padding: 14px 20px; display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+  .brand { font-weight: 700; font-size: 17px; letter-spacing: -.01em; }
+  .brand small { font-weight: 500; color: var(--muted); margin-left: 6px; font-size: 13px; }
+  nav { display: flex; gap: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 3px; }
+  nav a { white-space: nowrap; padding: 6px 14px; border-radius: 999px; color: var(--muted); text-decoration: none; font-weight: 600; font-size: 14px; }
+  nav a.on { background: var(--accent); color: #fff; }
+  .status { margin-left: auto; color: var(--muted); font-size: 12.5px; }
+  main { max-width: 1280px; margin: 0 auto; padding: 20px; }
+  .split { display: grid; grid-template-columns: 260px 1fr; gap: 20px; align-items: start; }
+  @media (max-width: 860px) { .split { grid-template-columns: 1fr; } }
+  .list { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden;
+          position: sticky; top: 76px; max-height: calc(100vh - 96px); overflow-y: auto; }
+  .list button { all: unset; display: block; width: 100%; box-sizing: border-box; padding: 11px 14px; cursor: pointer; border-bottom: 1px solid var(--line); }
+  .list button:last-child { border-bottom: 0; }
+  .list button:hover { background: var(--accent-soft); }
+  .list button.on { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+  .list .d { font-weight: 700; font-size: 14px; }
+  .list .h { color: var(--muted); font-size: 12.5px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .frame { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); }
+  .frame-top { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+  .frame iframe { width: 100%; height: calc(100vh - 160px); min-height: 640px; border: 0; display: block; background: #fff; }
+  a { color: var(--accent); }
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 16px; }
+  .chip { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 999px; padding: 5px 12px; font-size: 13px; cursor: pointer; }
+  .chip.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  input[type=search] { margin-left: auto; min-width: 220px; padding: 7px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font: inherit; font-size: 14px; }
+  .day { margin: 26px 0 10px; font-size: 13px; font-weight: 700; color: var(--muted); letter-spacing: .02em; }
+  .day:first-child { margin-top: 0; }
+  .card { display: grid; grid-template-columns: 200px 1fr; gap: 16px; background: var(--panel); border: 1px solid var(--line);
+          border-radius: var(--radius); padding: 14px; margin-bottom: 12px; box-shadow: var(--shadow); }
+  @media (max-width: 640px) { .card { grid-template-columns: 1fr; } }
+  .thumb { display: block; aspect-ratio: 16/9; border-radius: 8px; overflow: hidden; background: var(--line); }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
+  .ch { background: var(--accent-soft); color: var(--accent); font-weight: 700; padding: 2px 8px; border-radius: 6px; }
+  .badge { border: 1px solid var(--line); padding: 1px 7px; border-radius: 6px; }
+  .badge.pending { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
+  .card h3 { margin: 6px 0 6px; font-size: 16.5px; line-height: 1.4; }
+  .card h3 a { color: var(--ink); text-decoration: none; }
+  .card h3 a:hover { text-decoration: underline; }
+  .one { margin: 0 0 8px; }
+  .ideas { margin: 8px 0; padding: 10px 12px; background: var(--accent-soft); border-radius: 8px; font-size: 14px; }
+  .ideas b { display: block; font-size: 12px; color: var(--accent); margin-bottom: 2px; }
+  .ideas ul { margin: 0; padding-left: 18px; }
+  .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .tag { font-size: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 1px 7px; cursor: pointer; }
+  details { margin-top: 8px; }
+  summary { cursor: pointer; color: var(--accent); font-weight: 600; font-size: 13.5px; }
+  .full h3, .full h4, .full h5 { font-size: 14.5px; margin: 14px 0 4px; }
+  .full ul { padding-left: 20px; margin: 4px 0; }
+  .full p { margin: 4px 0; }
+  code { background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; font-size: 12.5px; }
+  .empty { text-align: center; color: var(--muted); padding: 60px 20px; background: var(--panel); border: 1px dashed var(--line); border-radius: var(--radius); }
+  .idea-row { display: grid; grid-template-columns: 96px 1fr; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .idea-row:last-child { border-bottom: 0; }
+  .idea-row .when { color: var(--muted); font-size: 12.5px; }
+  .idea-row .src { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+  .box { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+  .card.seen { opacity: .62; }
+  .card.seen:hover { opacity: 1; }
+  .seen-btn { margin-left: auto; border: 1px solid var(--line); background: var(--panel); color: var(--muted); border-radius: 999px;
+              padding: 2px 10px; font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+  .seen-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .seen-btn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
+  select { padding: 6px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font: inherit; font-size: 13px; }
+  .daily { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 16px; }
+  .daily button { all: unset; flex: none; cursor: pointer; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; min-width: 92px; }
+  .daily button.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .daily .dd { font-size: 12.5px; color: var(--muted); }
+  .daily .dn { font-weight: 700; font-size: 15px; }
+  .daily .dn small { font-weight: 500; color: var(--muted); font-size: 12px; }
+  .meter { height: 4px; background: var(--line); border-radius: 2px; margin-top: 6px; overflow: hidden; }
+  .meter i { display: block; height: 100%; background: var(--accent); }
+  .tablewrap { overflow-x: auto; }
+  table.db { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  table.db th { position: sticky; top: 0; background: var(--panel); text-align: left; font-size: 12.5px; color: var(--muted); font-weight: 700;
+                padding: 10px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; cursor: pointer; user-select: none; }
+  table.db th.nosort { cursor: default; }
+  table.db td { padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  table.db tr:last-child td { border-bottom: 0; }
+  table.db tr.seen td { color: var(--muted); }
+  table.db tr.seen td a { color: var(--muted); }
+  table.db td.c { white-space: nowrap; }
+  table.db td.t { min-width: 240px; font-weight: 600; }
+  table.db td.t a { color: var(--ink); text-decoration: none; }
+  table.db td.t a:hover { text-decoration: underline; }
+  table.db td.o { min-width: 280px; color: var(--muted); }
+  table.db td.k { min-width: 170px; }
+  table.db td.k .tag { display: inline-block; margin: 0 3px 4px 0; white-space: nowrap; }
+  table.db input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
+  table.db tr.open td { background: var(--accent-soft); }
+  table.db tr.detail td { background: var(--bg); }
+  .count { color: var(--muted); font-size: 13.5px; }
+  .note { color: var(--muted); font-size: 12.5px; margin-top: 10px; }
+  .warn { background: var(--warn-soft); color: var(--warn); padding: 8px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 14px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="brand">데일리 갤러리<small>투자 아이디어 노트</small></div>
+    <nav>
+      <a href="#info" data-tab="info">시황 인포그래픽</a>
+      <a href="#yt" data-tab="yt">유튜브 요약</a>
+      <a href="#db" data-tab="db">데이터 표</a>
+      <a href="#ideas" data-tab="ideas">아이디어 모음</a>
+    </nav>
+    <div class="status" id="status"></div>
+  </div>
+</header>
+<main id="main"></main>
+
+<script src="data/gallery-data.js"></script>
+<script src="data/watched.js"></script>
+<script>
+(function () {
+  var G = window.GALLERY || { infographics: [], videos: [], fetch_status: null, built_at: "" };
+  var state = { channel: "전체", q: "", ideaQ: "", seen: "all",
+                tChannel: "전체", tSeen: "all", tQ: "", tDay: "", sortKey: "date", sortDir: -1, openId: "" };
+
+  // ---------- '봤어요' 표시 ----------
+  // 앱(맥)에서는 data/gallery.db에 저장하고, 브라우저로 열었을 때는 이 브라우저에만 저장한다.
+  var native = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.gallery);
+  var LS_KEY = "dailyGallery.watched";
+  var watched = {};
+  (G.videos || []).forEach(function (v) { if (v.watched) watched[v.id] = v.watched_at || "1"; });
+  if (window.WATCHED) { // watched.js가 더 최신 (토글할 때마다 다시 쓰임)
+    watched = {};
+    Object.keys(window.WATCHED).forEach(function (k) { watched[k] = window.WATCHED[k] || "1"; });
+  }
+  if (!native) {
+    try {
+      var local = JSON.parse(localStorage.getItem(LS_KEY) || "{}");
+      Object.keys(local).forEach(function (k) { if (local[k]) watched[k] = local[k]; else delete watched[k]; });
+    } catch (e) {}
+  }
+  function isSeen(v) { return !!watched[v.id]; }
+  function setSeen(id, on) {
+    if (on) watched[id] = new Date().toISOString(); else delete watched[id];
+    if (native) {
+      window.webkit.messageHandlers.gallery.postMessage({ action: "watch", id: id, on: !!on });
+    } else {
+      try {
+        var local = JSON.parse(localStorage.getItem(LS_KEY) || "{}");
+        local[id] = on ? watched[id] : "";
+        localStorage.setItem(LS_KEY, JSON.stringify(local));
+      } catch (e) {}
+    }
+  }
+  // 앱이 저장 결과를 알려준다 (실패하면 화면을 되돌림)
+  window.onWatchSaved = function (id, ok, on) {
+    if (ok) return;
+    if (on) delete watched[id]; else watched[id] = "1";
+    route(true);
+    var st = document.getElementById("status"); if (st) st.textContent = "⚠ '봤어요' 저장 실패 — 데이터 폴더를 확인하세요";
+  };
+  function seenButton(v) {
+    var on = isSeen(v);
+    return '<button class="seen-btn' + (on ? " on" : "") + '" data-seen="' + esc(v.id) + '" title="' + (on ? "봤음 표시 해제" : "봤다고 표시") + '">' + (on ? "✓ 봤음" : "봤어요") + "</button>";
+  }
+  var $main = document.getElementById("main");
+  var ARTIFACT = "https://claude.ai/artifact/PTaDKUVDjL5GvNyN3Qn8Zm";
+
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  var WD = ["일", "월", "화", "수", "목", "금", "토"];
+  function dayLabel(d) { if (!d) return "날짜 미상"; var p = d.split("-"); var wd = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])).getUTCDay(); return d.replace(/-/g, ".") + " (" + WD[wd] + ")"; }
+  function timeLabel(iso) { if (!iso) return ""; var m = iso.match(/T(\d{2}):(\d{2})/); return m ? m[1] + ":" + m[2] : ""; }
+
+  // 상태 표시줄
+  (function () {
+    var s = G.fetch_status, el = document.getElementById("status"), parts = [];
+    var L = G.last_update;
+    if (L && L.ran_at) parts.push("마지막 업데이트 " + L.ran_at.slice(5, 16).replace("T", " ") + (L.source === "schedule" ? " (자동)" : " (수동)"));
+    else if (G.built_at) parts.push("갱신 " + G.built_at.slice(5, 16).replace("T", " "));
+    if (s && s.channels) {
+      var bad = s.channels.filter(function (c) { return !c.ok; });
+      if (bad.length) parts.push("⚠ 수집 실패: " + bad.map(function (c) { return c.name; }).join(", "));
+    }
+    el.textContent = parts.join(" · ");
+  })();
+
+  function renderInfo(date) {
+    var list = G.infographics;
+    if (!list.length) {
+      $main.innerHTML = '<div class="empty">아직 저장된 인포그래픽이 없어요.<br>매일 08시대·17시대 Claude 예약 작업이 그날의 시황 인포그래픽을 <code>infographics/날짜.html</code>로 저장해요.<br><br><a href="' + ARTIFACT + '" target="_blank">오늘 인포그래픽 Claude에서 보기 ↗</a></div>';
+      return;
+    }
+    var cur = list.filter(function (x) { return x.date === date; })[0] || list[0];
+    var side = list.map(function (x) {
+      return '<button data-date="' + x.date + '" class="' + (x.date === cur.date ? "on" : "") + '"><div class="d">' + esc(dayLabel(x.date)) + '</div><div class="h">' + esc(x.headline || "") + "</div></button>";
+    }).join("");
+    $main.innerHTML = '<div class="split"><div class="list" id="dates">' + side + '</div>' +
+      '<div class="frame"><div class="frame-top"><b>' + esc(dayLabel(cur.date)) + '</b><span><a href="' + ARTIFACT + '" target="_blank">Claude에서 최신본 ↗</a> &nbsp; <a href="' + esc(cur.file) + '" target="_blank">브라우저로 열기 ↗</a></span></div>' +
+      '<iframe src="' + esc(cur.file) + '" title="' + esc(cur.date) + ' 인포그래픽"></iframe></div></div>';
+    document.getElementById("dates").onclick = function (e) {
+      var b = e.target.closest("button"); if (b) location.hash = "info/" + b.getAttribute("data-date");
+    };
+  }
+
+  function matches(v) {
+    if (state.channel !== "전체" && v.channel !== state.channel) return false;
+    if (state.seen === "unseen" && isSeen(v)) return false;
+    if (state.seen === "seen" && !isSeen(v)) return false;
+    if (!state.q) return true;
+    var hay = (v.title + " " + v.channel + " " + v.one_liner + " " + v.tags.join(" ") + " " + v.ideas.join(" ") + " " + v.html.replace(/<[^>]+>/g, " ")).toLowerCase();
+    return hay.indexOf(state.q.toLowerCase()) !== -1;
+  }
+
+  function videoCard(v) {
+    var thumb = "https://i.ytimg.com/vi/" + encodeURIComponent(v.id) + "/mqdefault.jpg";
+    var src = v.status === "pending" ? '<span class="badge pending">요약 대기 중</span>'
+      : v.source === "transcript" ? '<span class="badge">자막 기반 요약</span>'
+      : v.source ? '<span class="badge">영상 설명 기반 요약</span>' : "";
+    var ideas = v.ideas.length ? '<div class="ideas"><b>투자 아이디어 · 체크포인트</b><ul>' + v.ideas.map(function (i) { return "<li>" + esc(i) + "</li>"; }).join("") + "</ul></div>" : "";
+    var tags = v.tags.length ? '<div class="tags">' + v.tags.map(function (t) { return '<span class="tag" data-tag="' + esc(t) + '">#' + esc(t) + "</span>"; }).join("") + "</div>" : "";
+    var full = v.html ? '<details><summary>전체 요약 보기</summary><div class="full">' + v.html + "</div></details>" : "";
+    return '<article class="card' + (isSeen(v) ? " seen" : "") + '"><a class="thumb" href="' + esc(v.url) + '" target="_blank" rel="noopener"><img loading="lazy" src="' + thumb + '" alt=""></a><div>' +
+      '<div class="meta"><span class="ch">' + esc(v.channel) + "</span>" + (timeLabel(v.published) ? "<span>" + timeLabel(v.published) + " 업로드</span>" : "") + src + seenButton(v) + "</div>" +
+      '<h3><a href="' + esc(v.url) + '" target="_blank" rel="noopener">' + esc(v.title) + "</a></h3>" +
+      (v.one_liner ? '<p class="one">' + esc(v.one_liner) + "</p>" : "") + ideas + tags + full + "</div></article>";
+  }
+
+  function renderYT() {
+    var channels = ["전체"];
+    G.videos.forEach(function (v) { if (v.channel && channels.indexOf(v.channel) === -1) channels.push(v.channel); });
+    var chips = channels.map(function (c) { return '<button class="chip ' + (c === state.channel ? "on" : "") + '" data-ch="' + esc(c) + '">' + esc(c) + "</button>"; }).join("");
+    var unseenN = G.videos.filter(function (v) { return !isSeen(v); }).length;
+    chips += '<span class="sep"></span>' + [["all", "모두"], ["unseen", "안 본 것 " + unseenN], ["seen", "본 것"]].map(function (o) {
+      return '<button class="chip ' + (state.seen === o[0] ? "on" : "") + '" data-seenf="' + o[0] + '">' + esc(o[1]) + "</button>";
+    }).join("");
+    var warn = "";
+    var s = G.fetch_status;
+    var L = G.last_update;
+    if (L && L.pending && L.claude_code === false) warn += '<div class="warn">요약 대기 ' + L.pending + '개: 맥에 Claude Code가 없어 앱에서 바로 요약하지 못했어요. 터미널에서 Claude Code를 설치하고 <code>claude</code>로 한 번 로그인하면 \'지금 업데이트\'로 바로 요약돼요.</div>';
+    if (L && L.failed && L.failed.length) warn += '<div class="warn">요약 실패 ' + L.failed.length + '개: ' + esc(L.failed[0].error) + '</div>';
+    if (s && s.yt_dlp === false) warn += '<div class="warn">자막 도구(yt-dlp)가 없어 영상 설명만으로 요약하고 있어요. 터미널에서 <code>brew install yt-dlp deno</code> 하면 자막(실제 말한 내용) 기반으로 요약하고, 이미 만든 최근 3일 요약도 자동으로 다시 만들어요.</div>';
+    var vids = G.videos.filter(matches), body = "", last = null;
+    vids.forEach(function (v) {
+      if (v.date !== last) { body += '<div class="day">' + esc(dayLabel(v.date)) + "</div>"; last = v.date; }
+      body += videoCard(v);
+    });
+    if (!vids.length) body = '<div class="empty">' + (G.videos.length ? "조건에 맞는 영상이 없어요." : "아직 요약된 영상이 없어요.<br>매일 08:00·16:30에 최근 24시간 영상을 확인해 요약해요. 지금 바로 하려면 앱의 '지금 업데이트'를 누르세요.") + "</div>";
+    $main.innerHTML = warn + '<div class="toolbar">' + chips + '<input type="search" id="q" placeholder="제목·종목·키워드 검색" value="' + esc(state.q) + '"></div><div id="vlist">' + body + "</div>";
+    $main.querySelector(".toolbar").onclick = function (e) {
+      var b = e.target.closest(".chip"); if (!b) return;
+      if (b.hasAttribute("data-seenf")) state.seen = b.getAttribute("data-seenf"); else state.channel = b.getAttribute("data-ch");
+      renderYT();
+    };
+    document.getElementById("vlist").onclick = function (e) {
+      var sb = e.target.closest("[data-seen]");
+      if (sb) {
+        var id = sb.getAttribute("data-seen"), on = !watched[id];
+        setSeen(id, on);
+        var y = window.scrollY; renderYT(); window.scrollTo(0, y);
+        return;
+      }
+      var t = e.target.closest(".tag"); if (t) { state.q = t.getAttribute("data-tag"); renderYT(); }
+    };
+    var q = document.getElementById("q");
+    q.oninput = function () { state.q = q.value; var pos = q.selectionStart; renderYT(); var n = document.getElementById("q"); n.focus(); n.setSelectionRange(pos, pos); };
+  }
+
+  // ---------- 데이터 표 (data/gallery.db의 videos 표) ----------
+  var COLS = [
+    { k: "seen", label: "봤음", nosort: false },
+    { k: "date", label: "날짜" },
+    { k: "channel", label: "채널" },
+    { k: "title", label: "제목" },
+    { k: "one_liner", label: "한줄 요약" },
+    { k: "tags", label: "종목·키워드" },
+    { k: "source", label: "요약" }
+  ];
+  function sortVal(v, k) {
+    if (k === "seen") return isSeen(v) ? 1 : 0;
+    if (k === "date") return (v.date || "") + (v.published || "");
+    if (k === "tags") return v.tags.join(" ");
+    return String(v[k] || "");
+  }
+  function tableRows() {
+    var q = state.tQ.toLowerCase();
+    return G.videos.filter(function (v) {
+      if (state.tChannel !== "전체" && v.channel !== state.tChannel) return false;
+      if (state.tSeen === "unseen" && isSeen(v)) return false;
+      if (state.tSeen === "seen" && !isSeen(v)) return false;
+      if (state.tDay && v.date !== state.tDay) return false;
+      if (!q) return true;
+      return (v.title + " " + v.channel + " " + v.one_liner + " " + v.tags.join(" ") + " " + v.ideas.join(" ")).toLowerCase().indexOf(q) !== -1;
+    }).sort(function (a, b) {
+      var x = sortVal(a, state.sortKey), y = sortVal(b, state.sortKey);
+      return x < y ? -state.sortDir : x > y ? state.sortDir : 0;
+    });
+  }
+  function renderTable() {
+    var days = {};
+    G.videos.forEach(function (v) { var d = v.date || ""; days[d] = days[d] || { n: 0, s: 0 }; days[d].n++; if (isSeen(v)) days[d].s++; });
+    var dayKeys = Object.keys(days).sort().reverse().slice(0, 45);
+    var strip = '<div class="daily" id="daily">' + dayKeys.map(function (d) {
+      var x = days[d], pct = x.n ? Math.round(x.s / x.n * 100) : 0;
+      return '<button data-day="' + esc(d) + '" class="' + (state.tDay === d ? "on" : "") + '" title="' + esc(dayLabel(d)) + ' · ' + x.n + '개 중 ' + x.s + '개 봤음"><div class="dd">' + esc(d ? d.slice(5).replace("-", ".") : "미상") +
+        '</div><div class="dn">' + x.n + '<small> 개 · 봤음 ' + x.s + '</small></div><div class="meter"><i style="width:' + pct + '%"></i></div></button>';
+    }).join("") + "</div>";
+    var channels = ["전체"];
+    G.videos.forEach(function (v) { if (v.channel && channels.indexOf(v.channel) === -1) channels.push(v.channel); });
+    var rows = tableRows(), total = G.videos.length, seenN = G.videos.filter(isSeen).length;
+    var head = "<tr>" + COLS.map(function (c) {
+      var arrow = state.sortKey === c.k ? (state.sortDir > 0 ? " ▲" : " ▼") : "";
+      return '<th data-sort="' + c.k + '">' + esc(c.label) + arrow + "</th>";
+    }).join("") + "</tr>";
+    var body = rows.map(function (v) {
+      var seen = isSeen(v), open = state.openId === v.id;
+      var src = v.status === "pending" ? "대기" : v.source === "transcript" ? "자막" : v.source ? "설명" : "";
+      var tr = '<tr data-id="' + esc(v.id) + '" class="' + (seen ? "seen" : "") + (open ? " open" : "") + '">' +
+        '<td><input type="checkbox" data-seen="' + esc(v.id) + '"' + (seen ? " checked" : "") + ' title="봤다고 표시"></td>' +
+        '<td class="c">' + esc(v.date ? v.date.slice(2).replace(/-/g, ".") : "") + "</td>" +
+        '<td class="c">' + esc(v.channel) + "</td>" +
+        '<td class="t"><a href="' + esc(v.url) + '" target="_blank" rel="noopener">' + esc(v.title) + "</a></td>" +
+        '<td class="o">' + esc(v.one_liner) + "</td>" +
+        '<td class="k">' + v.tags.slice(0, 5).map(function (t) { return '<span class="tag" data-tag="' + esc(t) + '">' + esc(t) + "</span>"; }).join(" ") + "</td>" +
+        '<td class="c">' + esc(src) + (v.html ? ' <a href="#" data-open="' + esc(v.id) + '">' + (open ? "닫기" : "보기") + "</a>" : "") + "</td></tr>";
+      if (open) tr += '<tr class="detail"><td></td><td colspan="6"><div class="full">' + v.html + "</div></td></tr>";
+      return tr;
+    }).join("");
+    $main.innerHTML = strip +
+      '<div class="toolbar"><select id="tch">' + channels.map(function (c) { return "<option" + (c === state.tChannel ? " selected" : "") + ">" + esc(c) + "</option>"; }).join("") + "</select>" +
+      [["all", "모두"], ["unseen", "안 본 것"], ["seen", "본 것"]].map(function (o) { return '<button class="chip ' + (state.tSeen === o[0] ? "on" : "") + '" data-tseen="' + o[0] + '">' + o[1] + "</button>"; }).join("") +
+      (state.tDay ? '<button class="chip on" data-clearday="1">' + esc(dayLabel(state.tDay)) + " ✕</button>" : "") +
+      '<span class="count">' + rows.length + "개 표시 · 전체 " + total + "개 중 " + seenN + "개 봤음</span>" +
+      '<input type="search" id="tq" placeholder="제목·요약·종목 검색" value="' + esc(state.tQ) + '"></div>' +
+      (rows.length ? '<div class="box tablewrap"><table class="db"><thead>' + head + "</thead><tbody>" + body + "</tbody></table></div>"
+        : '<div class="empty">조건에 맞는 영상이 없어요.</div>') +
+      '<p class="note">' + (native ? "'봤음' 표시는 <code>data/gallery.db</code>에 저장돼요. 이 표는 매 업데이트마다 누적되며 DB Browser for SQLite 등으로 직접 열 수도 있어요."
+        : "브라우저로 열어서 '봤음' 표시는 이 브라우저에만 저장돼요. 맥 앱에서 표시하면 <code>data/gallery.db</code>에 저장됩니다.") + "</p>";
+    document.getElementById("tch").onchange = function () { state.tChannel = this.value; renderTable(); };
+    document.getElementById("daily").onclick = function (e) {
+      var b = e.target.closest("[data-day]"); if (!b) return;
+      var d = b.getAttribute("data-day"); state.tDay = state.tDay === d ? "" : d; renderTable();
+    };
+    $main.querySelector(".toolbar").onclick = function (e) {
+      var b = e.target.closest("[data-tseen]"); if (b) { state.tSeen = b.getAttribute("data-tseen"); renderTable(); return; }
+      if (e.target.closest("[data-clearday]")) { state.tDay = ""; renderTable(); }
+    };
+    var tbl = $main.querySelector("table.db");
+    if (tbl) tbl.onclick = function (e) {
+      var th = e.target.closest("th[data-sort]");
+      if (th) { var k = th.getAttribute("data-sort"); if (state.sortKey === k) state.sortDir = -state.sortDir; else { state.sortKey = k; state.sortDir = k === "date" ? -1 : 1; } renderTable(); return; }
+      var cb = e.target.closest("input[data-seen]");
+      if (cb) { setSeen(cb.getAttribute("data-seen"), cb.checked); keep(renderTable); return; }
+      var op = e.target.closest("[data-open]");
+      if (op) { e.preventDefault(); var id = op.getAttribute("data-open"); state.openId = state.openId === id ? "" : id; keep(renderTable); return; }
+      var t = e.target.closest(".tag"); if (t) { state.tQ = t.getAttribute("data-tag"); renderTable(); }
+    };
+    var tq = document.getElementById("tq");
+    tq.oninput = function () { state.tQ = tq.value; var pos = tq.selectionStart; renderTable(); var n = document.getElementById("tq"); n.focus(); n.setSelectionRange(pos, pos); };
+  }
+  function keep(fn) { var y = window.scrollY; fn(); window.scrollTo(0, y); }
+
+  function renderIdeas() {
+    var rows = [];
+    G.videos.forEach(function (v) { v.ideas.forEach(function (i) { rows.push({ idea: i, v: v }); }); });
+    var q = state.ideaQ.toLowerCase();
+    var shown = rows.filter(function (r) { return !q || (r.idea + " " + r.v.title + " " + r.v.channel + " " + r.v.tags.join(" ")).toLowerCase().indexOf(q) !== -1; });
+    var html = shown.map(function (r) {
+      return '<div class="idea-row"><div class="when">' + esc(dayLabel(r.v.date)) + '</div><div><div>' + esc(r.idea) + '</div><div class="src">' + esc(r.v.channel) + ' · <a href="' + esc(r.v.url) + '" target="_blank" rel="noopener">' + esc(r.v.title) + "</a></div></div></div>";
+    }).join("");
+    $main.innerHTML = '<div class="toolbar"><span style="color:var(--muted);font-size:13.5px">영상 요약에서 뽑은 투자 아이디어 ' + rows.length + '개</span><input type="search" id="iq" placeholder="아이디어 검색 (예: HBM, 금리)" value="' + esc(state.ideaQ) + '"></div>' +
+      (shown.length ? '<div class="box">' + html + "</div>" : '<div class="empty">아직 모인 아이디어가 없어요.</div>');
+    var iq = document.getElementById("iq");
+    iq.oninput = function () { state.ideaQ = iq.value; var pos = iq.selectionStart; renderIdeas(); var n = document.getElementById("iq"); n.focus(); n.setSelectionRange(pos, pos); };
+  }
+
+  function route(keepScroll) {
+    var h = location.hash.replace(/^#/, ""), tab = h.split("/")[0] || "info", y = window.scrollY;
+    document.querySelectorAll("nav a").forEach(function (a) { a.classList.toggle("on", a.getAttribute("data-tab") === tab); });
+    if (tab === "yt") renderYT(); else if (tab === "db") renderTable(); else if (tab === "ideas") renderIdeas(); else renderInfo(h.split("/")[1]);
+    window.scrollTo(0, keepScroll === true ? y : 0);
+  }
+  window.addEventListener("hashchange", function () { route(); });
+  route();
+})();
+</script>
+</body>
+</html>

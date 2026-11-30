@@ -1,0 +1,15 @@
+# 빌드 결과물
+.build/
+dist/
+legacy/.preview/
+legacy/.test-data/
+
+# 실행 중 생기는 데이터 (DB·로그·상태). DB 백업은 data/gallery.db를 따로 복사하거나 db.py csv로.
+data/
+youtube/queue/
+
+# 기타
+scripts/__pycache__/
+__pycache__/
+*.tmp
+.DS_Store

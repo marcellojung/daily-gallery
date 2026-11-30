@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""전체 업데이트: 새 영상 수집(최근 24시간) → Claude Code 요약 → 갤러리 페이지 갱신.
+
+앱의 '지금 업데이트' 버튼과 launchd 예약이 모두 이 스크립트를 실행한다.
+  python3 scripts/update.py                   # 수동 실행 (항상 실행)
+  python3 scripts/update.py --source schedule # 예약 실행: 08:00/16:30 이후 아직 안 돌았을 때만 실행
+"""
+import argparse
+import fcntl
+import os
+import sys
+from datetime import datetime, timedelta
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import DATA_DIR, KST, ensure_dirs, load_json, now_kst, save_json  # noqa: E402
+
+LAST_PATH = os.path.join(DATA_DIR, "last_update.json")
+RUNNING_PATH = os.path.join(DATA_DIR, "running.json")
+SLOTS = ((8, 0), (16, 30))  # 자동 실행 시각 (한국시간). 앱의 launchd 등록 시각과 맞춘다.
+
+
+def latest_slot(now):
+    today = [now.replace(hour=h, minute=m, second=0, microsecond=0) for h, m in SLOTS]
+    past = [t for t in today if t <= now]
+    if past:
+        return past[-1]
+    h, m = SLOTS[-1]
+    return (now - timedelta(days=1)).replace(hour=h, minute=m, second=0, microsecond=0)
+
+
+def mark_running(source):
+    """앱이 '실행 중' 스피너를 보여줄 수 있게 실행 중 표시를 남긴다(예약 실행 포함)."""
+    try:
+        save_json(RUNNING_PATH, {"pid": os.getpid(), "source": source, "started_at": now_kst().isoformat(timespec="seconds")})
+    except OSError:
+        pass
+
+
+def clear_running():
+    try:
+        os.remove(RUNNING_PATH)
+    except OSError:
+        pass
+
+
+def covered(now):
+    last = load_json(LAST_PATH, {}).get("last_success_at")
+    if not last:
+        return False
+    try:
+        return datetime.fromisoformat(last).astimezone(KST) >= latest_slot(now)
+    except ValueError:
+        return False
+
+
+UPGRADE_DAYS = 3
+UPGRADE_MAX = 6
+
+
+def queue_transcript_upgrades(fetch_youtube):
+    """설명 기반으로 요약된 최근 영상에 자막이 생겼으면 다시 요약하도록 queue에 넣는다."""
+    import glob
+    import build
+    from common import QUEUE_DIR, SUMMARY_DIR, save_json as _save
+    ytdlp = fetch_youtube.find_ytdlp()
+    if not ytdlp:
+        return 0
+    tried_path = os.path.join(DATA_DIR, "transcript_tried.json")
+    tried = load_json(tried_path, {})
+    cutoff = (now_kst() - timedelta(days=UPGRADE_DAYS)).isoformat()
+    added = 0
+    for path in sorted(glob.glob(os.path.join(SUMMARY_DIR, "*", "*.md")), reverse=True):
+        if added >= UPGRADE_MAX:
+            break
+        with open(path, encoding="utf-8", errors="ignore") as f:
+            meta, _ = build.split_frontmatter(f.read())
+        vid = meta.get("id") or os.path.basename(path)[:-3]
+        if meta.get("source") != "description" or (meta.get("published") or "") < cutoff:
+            continue
+        if tried.get(vid, 0) >= 2 or os.path.exists(os.path.join(QUEUE_DIR, vid + ".json")):
+            continue
+        print("자막 확인 중: %s" % meta.get("title", vid), flush=True)
+        transcript, lang = fetch_youtube.fetch_transcript(ytdlp, vid)
+        if not transcript:
+            tried[vid] = tried.get(vid, 0) + 1
+            continue
+        _save(os.path.join(QUEUE_DIR, vid + ".json"), {
+            "id": vid, "channel": meta.get("channel", ""), "title": meta.get("title", ""),
+            "url": meta.get("url") or "https://www.youtube.com/watch?v=" + vid,
+            "published": meta.get("published", ""), "description": "",
+            "transcript": transcript, "transcript_lang": lang,
+            "queued_at": now_kst().isoformat(), "upgrade": True,
+        })
+        added += 1
+    save_json(tried_path, tried)
+    return added
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--source", default="manual", choices=["manual", "app", "schedule"])
+    args = ap.parse_args()
+    ensure_dirs()
+
+    lock = open(os.path.join(DATA_DIR, "update.lock"), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print("이미 업데이트가 실행 중이에요.", flush=True)
+        return 0
+
+    now = now_kst()
+    if args.source == "schedule" and covered(now):
+        return 0  # 이번 시각(08:00/16:30) 몫은 이미 처리됨
+
+    mark_running(args.source)
+    try:
+        return run(args, now)
+    finally:
+        clear_running()
+
+
+def run(args, now):
+    print("새 영상 확인 중…", flush=True)
+    import fetch_youtube
+    import summarize_local
+    import build
+
+    fetch = fetch_youtube.main(["--no-build"]) or {}
+    fetched_ok = any(c.get("ok") for c in fetch.get("channels", []))
+    upgrades = queue_transcript_upgrades(fetch_youtube)
+    print("요약 중…", flush=True)
+    summ = summarize_local.run()
+    build.main()
+
+    prev = load_json(LAST_PATH, {})
+    record = {
+        "ran_at": now.isoformat(timespec="seconds"),
+        "source": args.source,
+        "new_videos": len(fetch.get("queued", [])),
+        "summarized": summ["done"],
+        "transcript_upgrades": upgrades,
+        "with_transcript": sum(1 for q in fetch.get("queued", []) if q.get("transcript")) + upgrades,
+        "pending": summ["pending"],
+        "failed": summ["failed"],
+        "claude_code": summ["claude"],
+        "yt_dlp": fetch.get("yt_dlp", False),
+        "channel_errors": [c["name"] for c in fetch.get("channels", []) if not c.get("ok")],
+        "last_success_at": now.isoformat(timespec="seconds") if fetched_ok else prev.get("last_success_at"),
+    }
+    save_json(LAST_PATH, record)
+    build.main()  # 상태 반영
+
+    msg = "완료 · 새 영상 %d개 · 요약 %d개" % (record["new_videos"], record["summarized"])
+    if upgrades:
+        msg += " · 자막으로 다시 요약 %d개" % upgrades
+    if record["pending"]:
+        msg += " · 대기 %d개" % record["pending"]
+        if not summ["claude"]:
+            msg += " (Claude Code 없음)"
+    if record["channel_errors"]:
+        msg += " · 수집 실패: " + ", ".join(record["channel_errors"])
+    print(msg, flush=True)
+    return 0 if fetched_ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
