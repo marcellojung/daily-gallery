@@ -4,6 +4,7 @@
 앱의 '지금 업데이트' 버튼과 launchd 예약이 모두 이 스크립트를 실행한다.
   python3 scripts/update.py                   # 수동 실행 (항상 실행)
   python3 scripts/update.py --source schedule # 예약 실행: 08:00/16:30 이후 아직 안 돌았을 때만 실행
+  python3 scripts/update.py --target retry    # 지난번 수집에 실패한 채널만 다시 수집 + 남은 요약 처리
   python3 scripts/update.py --target rebuild  # 영상 확인 없이 파일 → DB → 페이지만 다시 만들기
                                               # (인포그래픽·데이터 표·아이디어 탭의 '다시 읽기' 버튼)
 """
@@ -18,6 +19,8 @@ from common import DATA_DIR, KST, ensure_dirs, load_json, now_kst, save_json  # 
 
 LAST_PATH = os.path.join(DATA_DIR, "last_update.json")
 RUNNING_PATH = os.path.join(DATA_DIR, "running.json")
+AUTO_RETRY_MAX = 3          # 예약 실행에서 채널 수집이 실패하면 같은 시각 몫 안에서 자동으로 다시 시도하는 횟수
+AUTO_RETRY_GAP_MIN = 25     # 자동 재시도 간격(분) — launchd가 30분마다 깨운다
 SLOTS = ((8, 0), (16, 30))  # 자동 실행 시각 (한국시간). 앱의 launchd 등록 시각과 맞춘다.
 
 
@@ -28,6 +31,23 @@ def latest_slot(now):
         return past[-1]
     h, m = SLOTS[-1]
     return (now - timedelta(days=1)).replace(hour=h, minute=m, second=0, microsecond=0)
+
+
+def auto_retry_due(now):
+    """예약 실행 몫은 끝났지만 실패한 채널이 있으면 자동 재시도할 차례인지."""
+    rec = load_json(LAST_PATH, {})
+    if not rec.get("channel_errors"):
+        return False
+    slot = latest_slot(now).isoformat()
+    ar = rec.get("auto_retry") or {}
+    count = ar.get("count", 0) if ar.get("slot") == slot else 0
+    if count >= AUTO_RETRY_MAX:
+        return False
+    try:
+        last = datetime.fromisoformat(rec.get("ran_at", "")).astimezone(KST)
+    except ValueError:
+        return True
+    return now - last >= timedelta(minutes=AUTO_RETRY_GAP_MIN)
 
 
 def mark_running(source, target="youtube"):
@@ -102,8 +122,8 @@ def queue_transcript_upgrades(fetch_youtube):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--source", default="manual", choices=["manual", "app", "schedule"])
-    ap.add_argument("--target", default="youtube", choices=["youtube", "rebuild"],
-                    help="youtube: 새 영상 확인·요약·페이지 갱신(기본) / rebuild: 페이지·DB만 다시 만들기")
+    ap.add_argument("--target", default="youtube", choices=["youtube", "retry", "rebuild"],
+                    help="youtube: 새 영상 확인·요약·페이지 갱신(기본) / retry: 실패한 채널만 다시 수집 / rebuild: 페이지·DB만 다시 만들기")
     args = ap.parse_args()
     ensure_dirs()
 
@@ -115,8 +135,12 @@ def main():
         return 0
 
     now = now_kst()
+    auto_retry = False
     if args.source == "schedule" and covered(now):
-        return 0  # 이번 시각(08:00/16:30) 몫은 이미 처리됨
+        if not auto_retry_due(now):
+            return 0  # 이번 시각(08:00/16:30) 몫은 이미 처리됨
+        args.target, auto_retry = "retry", True  # 수집 실패한 채널이 있으면 30분 간격으로 최대 3번 자동 재시도
+    args.auto_retry = auto_retry
 
     mark_running(args.source, args.target)
     try:
@@ -132,12 +156,13 @@ def main():
 
 
 def run(args, now):
-    print("새 영상 확인 중…", flush=True)
+    retry = args.target == "retry"
+    print("실패한 채널 다시 수집 중…" if retry else "새 영상 확인 중…", flush=True)
     import fetch_youtube
     import summarize_local
     import build
 
-    fetch = fetch_youtube.main(["--no-build"]) or {}
+    fetch = fetch_youtube.main(["--no-build"] + (["--only-failed"] if retry else [])) or {}
     fetched_ok = any(c.get("ok") for c in fetch.get("channels", []))
     upgrades = queue_transcript_upgrades(fetch_youtube)
     print("요약 중…", flush=True)
@@ -157,12 +182,21 @@ def run(args, now):
         "claude_code": summ["claude"],
         "yt_dlp": fetch.get("yt_dlp", False),
         "channel_errors": [c["name"] for c in fetch.get("channels", []) if not c.get("ok")],
-        "last_success_at": now.isoformat(timespec="seconds") if fetched_ok else prev.get("last_success_at"),
+        # 재수집은 일부 채널만 보므로 '이번 시각 몫 처리됨' 기준 시각은 바꾸지 않는다
+        "last_success_at": (now.isoformat(timespec="seconds") if fetched_ok and not retry
+                            else prev.get("last_success_at")),
+        "target": args.target,
     }
+    if getattr(args, "auto_retry", False):
+        slot = latest_slot(now).isoformat()
+        ar = prev.get("auto_retry") or {}
+        record["auto_retry"] = {"slot": slot, "count": (ar.get("count", 0) if ar.get("slot") == slot else 0) + 1}
+    elif retry:
+        record["auto_retry"] = prev.get("auto_retry")
     save_json(LAST_PATH, record)
     build.main()  # 상태 반영
 
-    msg = "완료 · 새 영상 %d개 · 요약 %d개" % (record["new_videos"], record["summarized"])
+    msg = "%s · 새 영상 %d개 · 요약 %d개" % ("다시 수집 완료" if retry else "완료", record["new_videos"], record["summarized"])
     if upgrades:
         msg += " · 자막으로 다시 요약 %d개" % upgrades
     if record["pending"]:
@@ -172,6 +206,8 @@ def run(args, now):
     if record["channel_errors"]:
         msg += " · 수집 실패: " + ", ".join(record["channel_errors"])
     print(msg, flush=True)
+    if retry:
+        return 0 if not record["channel_errors"] else 1
     return 0 if fetched_ok else 1
 
 

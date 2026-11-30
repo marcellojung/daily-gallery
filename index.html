@@ -125,6 +125,10 @@
   .upd-btn.running .ico { display: none; }
   .upd-btn.other { background: var(--panel); color: var(--muted); border-color: var(--line); }
   .upd-btn.other .spin { border-color: var(--line); border-top-color: var(--muted); }
+  .warn.fail ul { margin: 6px 0 4px; padding-left: 18px; }
+  .warn.fail .fail-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-weight: 600; }
+  .warn.fail .fail-note { font-size: 12px; opacity: .85; }
+  .warn.fail .upd-btn { background: var(--warn); border-color: var(--warn); }
   .upd-msg { color: var(--muted); font-size: 12.5px; }
   @keyframes spin { to { transform: rotate(360deg); } }
   .warn { background: var(--warn-soft); color: var(--warn); padding: 8px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 14px; }
@@ -211,7 +215,7 @@
   };
   function runMsg(cfg) {
     if (!runState.busy) return cfg.hint;
-    var who = runState.automatic ? "자동 업데이트 중" : runState.target === "rebuild" ? "다시 읽는 중" : "새 영상 확인·요약 중";
+    var who = runState.automatic ? "자동 업데이트 중" : runState.target === "rebuild" ? "다시 읽는 중" : runState.target === "retry" ? "실패한 것 다시 수집 중" : "새 영상 확인·요약 중";
     return who + (runState.text ? " · " + runState.text : "") + " — 끝나면 페이지가 새로고침돼요.";
   }
   function updateBar(tab) {
@@ -221,9 +225,25 @@
     return '<div class="upd" id="upd" data-tab="' + tab + '"><button class="upd-btn' + cls + '" data-update="' + cfg.target + '"' + (runState.busy ? " disabled" : "") +
       '><span class="ico">↻</span><span class="spin"></span><span>' + esc(cfg.label) + '</span></button><span class="upd-msg">' + esc(runMsg(cfg)) + "</span></div>";
   }
+  function retryButton() {
+    if (!native) return "";
+    var cls = runState.busy ? (runState.target === "retry" ? " running" : " running other") : "";
+    return '<button class="upd-btn retry-btn' + cls + '" data-update="retry"' + (runState.busy ? " disabled" : "") +
+      '><span class="ico">↻</span><span class="spin"></span><span>' + (runState.busy && runState.target === "retry" ? "다시 수집 중…" : "실패한 것 다시 수집") + "</span></button>";
+  }
+  function friendlyError(e) {
+    e = String(e || "");
+    if (/resolve host|nodename nor servname|Failed to resolve|Network is unreachable|curl 실패\(6\)|curl 실패\(7\)/i.test(e)) return "인터넷에 연결되지 않았어요 (맥이 막 깨어났거나 네트워크 끊김)";
+    if (/429|Too Many Requests/i.test(e)) return "유튜브 요청 제한(429) — 잠시 뒤 다시 시도하면 돼요";
+    if (/timed? ?out|curl 실패\(28\)/i.test(e)) return "응답 시간 초과";
+    if (/404|채널ID를 찾지 못했/i.test(e)) return "채널 주소나 채널ID를 확인해 주세요 (channels.md)";
+    if (/5\d\d/.test(e) && /HTTP/i.test(e)) return "유튜브 서버 오류 — 잠시 뒤 다시 시도";
+    return e.slice(0, 140);
+  }
   function paintUpdate() {
     var el = document.getElementById("upd");
     if (el) el.outerHTML = updateBar(el.getAttribute("data-tab"));
+    document.querySelectorAll(".retry-btn").forEach(function (b) { b.outerHTML = retryButton(); });
   }
   window.onUpdateState = function (s) { if (s) runState = s; paintUpdate(); };
   document.addEventListener("click", function (e) {
@@ -305,7 +325,18 @@
     var s = G.fetch_status;
     var L = G.last_update;
     if (L && L.pending && L.claude_code === false) warn += '<div class="warn">요약 대기 ' + L.pending + '개: 맥에 Claude Code가 없어 앱에서 바로 요약하지 못했어요. 터미널에서 Claude Code를 설치하고 <code>claude</code>로 한 번 로그인하면 \'지금 업데이트\'로 바로 요약돼요.</div>';
-    if (L && L.failed && L.failed.length) warn += '<div class="warn">요약 실패 ' + L.failed.length + '개: ' + esc(L.failed[0].error) + '</div>';
+    var badCh = (s && s.channels || []).filter(function (c) { return !c.ok; });
+    var badSum = (L && L.failed) || [];
+    if (badCh.length || badSum.length) {
+      var lines = badCh.map(function (c) {
+        return "<li><b>" + esc(c.name) + "</b> 수집 실패 — " + esc(friendlyError(c.error)) + (c.fails > 1 ? " (연속 " + c.fails + "번)" : "") + "</li>";
+      }).concat(badSum.slice(0, 5).map(function (f) {
+        return "<li><b>" + esc(f.title || f.id) + "</b> 요약 실패 — " + esc(friendlyError(f.error)) + "</li>";
+      }));
+      warn += '<div class="warn fail"><div class="fail-head"><span>지난 업데이트(' + esc((s && s.ran_at || "").slice(5, 16).replace("T", " ")) + ")에서 " +
+        [badCh.length ? "채널 " + badCh.length + "개 수집 실패" : "", badSum.length ? "요약 " + badSum.length + "개 실패" : ""].filter(Boolean).join(", ") +
+        "</span>" + retryButton() + '</div><ul>' + lines.join("") + '</ul><div class="fail-note">자동 업데이트는 실패하면 30분 간격으로 3번까지 다시 시도해요. 다시 성공하면 실패했던 동안 올라온 영상도 따라잡아요(최대 7일).</div></div>';
+    }
     if (s && s.yt_dlp === false) warn += '<div class="warn">자막 도구(yt-dlp)가 없어 영상 설명만으로 요약하고 있어요. 터미널에서 <code>brew install yt-dlp deno</code> 하면 자막(실제 말한 내용) 기반으로 요약하고, 이미 만든 최근 3일 요약도 자동으로 다시 만들어요.</div>';
     var vids = G.videos.filter(matches), body = "", last = null;
     vids.forEach(function (v) {

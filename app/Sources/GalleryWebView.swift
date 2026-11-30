@@ -83,7 +83,7 @@ struct GalleryWebView: NSViewRepresentable {
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard let body = message.body as? [String: Any], let action = body["action"] as? String else { return }
             if action == "update" {
-                if let target = body["target"] as? String, ["youtube", "rebuild"].contains(target) {
+                if let target = body["target"] as? String, ["youtube", "retry", "rebuild"].contains(target) {
                     onUpdate(target)
                 }
                 return

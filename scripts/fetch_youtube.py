@@ -32,6 +32,8 @@ BACKFILL_PATH = os.path.join(DATA_DIR, "channel_backfill.json")  # 처음 가져
 BACKFILL_HOURS = 72  # 새로 추가한 채널은 처음 한 번 최근 3일치까지 가져온다
 CACHE_PATH = os.path.join(DATA_DIR, "channel_cache.json")
 STATUS_PATH = os.path.join(DATA_DIR, "fetch_status.json")
+CHANNEL_STATE_PATH = os.path.join(DATA_DIR, "channel_state.json")  # 채널별 마지막 성공·실패 기록
+CATCHUP_MAX_HOURS = 24 * 7  # 수집이 계속 실패했던 채널은 마지막 성공 이후 영상을 최대 7일치까지 따라잡는다
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"
 MAX_TRANSCRIPT = 60000
 
@@ -208,20 +210,29 @@ def main(argv=None):
     ap.add_argument("--lookback", type=int, default=24, help="몇 시간 전 영상까지 볼지 (기본 24)")
     ap.add_argument("--include-shorts", action="store_true")
     ap.add_argument("--no-build", action="store_true")
+    ap.add_argument("--only-failed", action="store_true", help="지난 수집에서 실패한 채널만 다시 수집")
     args = ap.parse_args(argv)
 
     ensure_dirs()
     seen = set(load_json(SEEN_PATH, []))
     cache = load_json(CACHE_PATH, {})
     backfilled = load_json(BACKFILL_PATH, {})
+    ch_state = load_json(CHANNEL_STATE_PATH, {})
     lookback = args.lookback
     cutoff = now_kst() - timedelta(hours=lookback)
     ytdlp = find_ytdlp()
 
     with open(CHANNELS_MD, encoding="utf-8") as f:
         channels = parse_channels(f.read())
-    status = {"ran_at": now_kst().isoformat(), "yt_dlp": bool(ytdlp), "channels": [], "queued": []}
-    log("수집 시작: 채널 %d개, 최근 %d시간, yt-dlp %s" % (len(channels), lookback, "있음" if ytdlp else "없음"))
+    prev_status = load_json(STATUS_PATH, {}) or {}
+    if args.only_failed:
+        failed = {c.get("name") for c in prev_status.get("channels", []) if not c.get("ok")}
+        failed |= {n for n, st in ch_state.items() if st.get("last_error")}
+        channels = [c for c in channels if c["name"] in failed]
+    status = {"ran_at": now_kst().isoformat(), "yt_dlp": bool(ytdlp), "channels": [], "queued": [],
+              "retry": bool(args.only_failed)}
+    log("%s: 채널 %d개, 최근 %d시간, yt-dlp %s" % ("실패 채널 다시 수집" if args.only_failed else "수집 시작",
+                                             len(channels), lookback, "있음" if ytdlp else "없음"))
 
     for ch in channels:
         cs = {"name": ch["name"], "ok": False, "new": 0}
@@ -235,6 +246,10 @@ def main(argv=None):
             cs["channel_id"] = cid
             first = cid not in backfilled
             ch_cutoff = min(cutoff, now_kst() - timedelta(hours=BACKFILL_HOURS)) if first else cutoff
+            # 지난번 수집이 실패했으면 마지막 성공 시각(1시간 여유)부터 따라잡는다 (최대 7일)
+            last_ok = parse_time((ch_state.get(ch["name"]) or {}).get("last_ok_at") or "")
+            if last_ok is not None:
+                ch_cutoff = min(ch_cutoff, max(last_ok - timedelta(hours=1), now_kst() - timedelta(hours=CATCHUP_MAX_HOURS)))
             for v in parse_feed(read_feed(cid)):
                 if summary_exists(v["id"]) or os.path.exists(os.path.join(QUEUE_DIR, v["id"] + ".json")):
                     continue
@@ -264,19 +279,32 @@ def main(argv=None):
                                          "transcript": bool(transcript)})
                 log("새 영상: [%s] %s (%s)" % (ch["name"], v["title"], "자막 있음" if transcript else "설명만"))
             cs["ok"] = True
+            ch_state[ch["name"]] = {"last_ok_at": now_kst().isoformat(timespec="seconds"), "last_error": "", "fails": 0}
             if first:
                 backfilled[cid] = now_kst().isoformat(timespec="seconds")
                 if cs["new"]:
                     log("새 채널 [%s]: 최근 %d시간 영상까지 가져옴" % (ch["name"], BACKFILL_HOURS))
         except Exception as exc:  # 채널 하나 실패해도 나머지는 계속
             cs["error"] = str(exc)[:300]
+            st = ch_state.get(ch["name"]) or {}
+            ch_state[ch["name"]] = {"last_ok_at": st.get("last_ok_at", ""), "last_error": cs["error"],
+                                    "last_error_at": now_kst().isoformat(timespec="seconds"),
+                                    "fails": int(st.get("fails", 0)) + 1}
+            cs["fails"] = ch_state[ch["name"]]["fails"]
             log("채널 실패 [%s]: %s" % (ch["name"], exc))
         status["channels"].append(cs)
 
     save_json(SEEN_PATH, sorted(seen))
     save_json(BACKFILL_PATH, backfilled)
     save_json(CACHE_PATH, cache)
+    save_json(CHANNEL_STATE_PATH, ch_state)
     cleanup_queue()
+    if args.only_failed and prev_status.get("channels"):
+        # 다시 수집한 채널만 결과를 바꾸고 나머지 채널의 지난 결과는 그대로 둔다
+        redone = {c["name"]: c for c in status["channels"]}
+        merged = [redone.pop(c.get("name"), c) for c in prev_status["channels"]]
+        merged += list(redone.values())
+        status = dict(status, channels=merged, ran_at=status["ran_at"])
     save_json(STATUS_PATH, status)
     log("수집 끝: 새 영상 %d개" % len(status["queued"]))
 
