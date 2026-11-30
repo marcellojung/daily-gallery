@@ -444,6 +444,14 @@
 
   var WD = ["일", "월", "화", "수", "목", "금", "토"];
   function dayLabel(d) { if (!d) return "날짜 미상"; var p = d.split("-"); var wd = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])).getUTCDay(); return d.replace(/-/g, ".") + " (" + WD[wd] + ")"; }
+  // "2026-11-29T20:55:00+09:00" → "11.29 (일) 20:55" (올해가 아니면 연도도 표시)
+  function uploadLabel(iso) {
+    var m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/);
+    if (!m) return "";
+    var wd = WD[new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay()];
+    var year = m[1] !== String(new Date().getFullYear()) ? m[1] + "." : "";
+    return year + m[2] + "." + m[3] + " (" + wd + ")" + (m[4] ? " " + m[4] + ":" + m[5] : "");
+  }
   function timeLabel(iso) { if (!iso) return ""; var m = iso.match(/T(\d{2}):(\d{2})/); return m ? m[1] + ":" + m[2] : ""; }
 
   // 상태 표시줄
@@ -503,7 +511,7 @@
     var tags = v.tags.length ? '<div class="tags">' + v.tags.map(function (t) { return '<span class="tag" data-tag="' + esc(t) + '">#' + esc(t) + "</span>"; }).join("") + "</div>" : "";
     var full = v.html ? '<details><summary>전체 요약 보기</summary><div class="full">' + v.html + "</div></details>" : "";
     return '<article class="card' + (isSeen(v) ? " seen" : "") + (state.focus === v.id ? " focus" : "") + '" id="v-' + esc(v.id) + '"><a class="thumb" href="' + esc(v.url) + '" target="_blank" rel="noopener"><img loading="lazy" src="' + thumb + '" alt=""></a><div>' +
-      '<div class="meta"><span class="ch">' + esc(v.channel) + "</span>" + (timeLabel(v.published) ? "<span>" + timeLabel(v.published) + " 업로드</span>" : "") + src + seenButton(v) + '<button class="add-btn" data-note-add data-vid="' + esc(v.id) + '">＋ 아이디어</button>' +
+      '<div class="meta"><span class="ch">' + esc(v.channel) + "</span>" + (v.published ? '<span title="' + esc(v.published) + '">' + esc(uploadLabel(v.published)) + " 업로드</span>" : "") + src + seenButton(v) + '<button class="add-btn" data-note-add data-vid="' + esc(v.id) + '">＋ 아이디어</button>' +
         (mine.length ? '<a class="mine" href="#ideas/video/' + esc(v.id) + '">내 아이디어 ' + mine.length + "</a>" : "") + "</div>" +
       '<h3><a href="' + esc(v.url) + '" target="_blank" rel="noopener">' + esc(v.title) + "</a></h3>" +
       (v.one_liner ? '<p class="one">' + esc(v.one_liner) + "</p>" : "") + ideas + tags + full + "</div></article>";
