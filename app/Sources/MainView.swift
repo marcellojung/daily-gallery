@@ -7,7 +7,10 @@ struct MainView: View {
     var body: some View {
         VStack(spacing: 0) {
             if let root = model.root {
-                GalleryWebView(root: root, reloadToken: model.reloadToken)
+                GalleryWebView(root: root, reloadToken: model.reloadToken,
+                               busy: model.busy, runningTarget: model.runningTarget,
+                               automatic: model.backgroundRunning, statusText: model.statusText,
+                               onUpdate: { model.runUpdate(target: $0) })
             } else {
                 VStack(spacing: 12) {
                     Text("갤러리 폴더를 찾지 못했어요").font(.title3).bold()

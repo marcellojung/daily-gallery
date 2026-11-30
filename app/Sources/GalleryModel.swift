@@ -17,6 +17,7 @@ final class GalleryModel: ObservableObject {
     @Published var root: URL?
     @Published var isRunning = false          // 앱에서 누른 '지금 업데이트'
     @Published var backgroundRunning = false  // 예약(자동) 실행이 도는 중
+    @Published var runningTarget = ""         // "youtube" | "rebuild" (실행 중인 작업)
     var busy: Bool { isRunning || backgroundRunning }
     @Published var statusText = "준비됨"
     @Published var reloadToken = 0
@@ -64,13 +65,16 @@ final class GalleryModel: ObservableObject {
             return
         }
         var running = false
+        var target = "youtube"
         if let data = try? Data(contentsOf: root.appendingPathComponent("data/running.json")),
            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let pid = (obj["pid"] as? NSNumber)?.int32Value, pid > 0 {
             running = kill(pid, 0) == 0 || errno == EPERM
+            target = (obj["target"] as? String) ?? "youtube"
         }
         if running != backgroundRunning {
             backgroundRunning = running
+            runningTarget = running ? target : ""
             if running {
                 statusText = "자동 업데이트 실행 중…"
             } else {
@@ -198,11 +202,12 @@ final class GalleryModel: ObservableObject {
 
     // MARK: - 지금 업데이트
 
-    func runUpdate() {
-        guard let root = root, !busy else { return }
+    /// target: "youtube" = 새 영상 확인 → 요약 → 페이지 갱신 / "rebuild" = 저장된 파일로 페이지·DB만 다시 만들기
+    func runUpdate(target: String = "youtube") {
+        guard let root = root, !busy, ["youtube", "rebuild"].contains(target) else { return }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
-        p.arguments = [root.appendingPathComponent("scripts/update.py").path, "--source", "app"]
+        p.arguments = [root.appendingPathComponent("scripts/update.py").path, "--source", "app", "--target", target]
         p.currentDirectoryURL = root
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = toolPath
@@ -239,6 +244,7 @@ final class GalleryModel: ObservableObject {
                 logHandle?.closeFile()
                 guard let self = self else { return }
                 self.isRunning = false
+                self.runningTarget = ""
                 self.process = nil
                 if code != 0 && !self.statusText.hasPrefix("⚠") {
                     self.statusText = "⚠ " + self.statusText + " · 더보기 → 업데이트 기록 보기"
@@ -247,12 +253,13 @@ final class GalleryModel: ObservableObject {
             }
         }
         do {
-            let stamp = "\n===== \(Date()) 지금 업데이트 =====\n"
+            let stamp = "\n===== \(Date()) \(target == "rebuild" ? "다시 읽기" : "지금 업데이트") =====\n"
             logHandle?.write(Data(stamp.utf8))
             try p.run()
             process = p
             isRunning = true
-            statusText = "업데이트 시작…"
+            runningTarget = target
+            statusText = target == "rebuild" ? "저장된 파일 다시 읽는 중…" : "업데이트 시작…"
         } catch {
             statusText = "실행하지 못했어요: \(error.localizedDescription)"
             logHandle?.closeFile()

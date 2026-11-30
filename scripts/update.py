@@ -4,6 +4,8 @@
 앱의 '지금 업데이트' 버튼과 launchd 예약이 모두 이 스크립트를 실행한다.
   python3 scripts/update.py                   # 수동 실행 (항상 실행)
   python3 scripts/update.py --source schedule # 예약 실행: 08:00/16:30 이후 아직 안 돌았을 때만 실행
+  python3 scripts/update.py --target rebuild  # 영상 확인 없이 파일 → DB → 페이지만 다시 만들기
+                                              # (인포그래픽·데이터 표·아이디어 탭의 '다시 읽기' 버튼)
 """
 import argparse
 import fcntl
@@ -28,10 +30,11 @@ def latest_slot(now):
     return (now - timedelta(days=1)).replace(hour=h, minute=m, second=0, microsecond=0)
 
 
-def mark_running(source):
+def mark_running(source, target="youtube"):
     """앱이 '실행 중' 스피너를 보여줄 수 있게 실행 중 표시를 남긴다(예약 실행 포함)."""
     try:
-        save_json(RUNNING_PATH, {"pid": os.getpid(), "source": source, "started_at": now_kst().isoformat(timespec="seconds")})
+        save_json(RUNNING_PATH, {"pid": os.getpid(), "source": source, "target": target,
+                                 "started_at": now_kst().isoformat(timespec="seconds")})
     except OSError:
         pass
 
@@ -99,6 +102,8 @@ def queue_transcript_upgrades(fetch_youtube):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--source", default="manual", choices=["manual", "app", "schedule"])
+    ap.add_argument("--target", default="youtube", choices=["youtube", "rebuild"],
+                    help="youtube: 새 영상 확인·요약·페이지 갱신(기본) / rebuild: 페이지·DB만 다시 만들기")
     args = ap.parse_args()
     ensure_dirs()
 
@@ -113,8 +118,14 @@ def main():
     if args.source == "schedule" and covered(now):
         return 0  # 이번 시각(08:00/16:30) 몫은 이미 처리됨
 
-    mark_running(args.source)
+    mark_running(args.source, args.target)
     try:
+        if args.target == "rebuild":
+            print("저장된 파일 다시 읽는 중…", flush=True)
+            import build
+            build.main()
+            print("완료 · 페이지와 데이터 표를 다시 만들었어요", flush=True)
+            return 0
         return run(args, now)
     finally:
         clear_running()
