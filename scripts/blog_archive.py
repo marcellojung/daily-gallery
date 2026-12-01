@@ -234,6 +234,9 @@ DIGEST_INSTRUCTION = """표준입력으로 한 블로거의 글 여러 개(JSON 
 def step_digest(blog, idx, claude, max_batches):
     p = paths(blog["blog_id"])
     os.makedirs(p["digests"], exist_ok=True)
+    for k, v in idx["posts"].items():  # 요약 파일이 이미 있으면(다른 실행이 만든 것) 다시 하지 않는다
+        if not v.get("digest") and os.path.exists(os.path.join(p["digests"], k + ".md")):
+            v["digest"] = True
     todo = [k for k, v in sorted(idx["posts"].items(), key=lambda kv: kv[1].get("date", ""))
             if v.get("file") and not v.get("digest")]
     done = 0
@@ -409,6 +412,15 @@ def run(all_the_way=False, insights_only=False):
     """update.py가 부른다. 반환: 블로그별 진행 상황 목록"""
     claude = find_claude()
     out = []
+    # 터미널의 --all과 앱 업데이트가 동시에 돌면 서로 진행 기록을 덮어쓰므로 한쪽만 돌게 한다
+    import fcntl
+    os.makedirs(ARCHIVE_DIR, exist_ok=True)
+    lock = open(os.path.join(ARCHIVE_DIR, ".lock"), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        log("다른 곳에서 블로그 보관 작업이 돌고 있어 이번엔 건너뛰어요")
+        return [dict(progress(b), error="") for b in archive_blogs()]
     for blog in archive_blogs():
         idx = load_index(blog)
         try:

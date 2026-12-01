@@ -16,3 +16,4 @@ __pycache__/
 
 # 블로그 원문 보관 (용량이 커서 제외, 요약·노트는 포함)
 archive/*/posts/
+archive/.lock
