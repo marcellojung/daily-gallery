@@ -39,12 +39,23 @@ def parse_blogs(text):
         parts = [p.strip().strip("`") for p in line[2:].split("|")]
         if len(parts) < 2 or not parts[0]:
             continue
-        m = re.search(r"blog\.naver\.com/([A-Za-z0-9_-]+)", parts[1]) or re.match(r"^([A-Za-z0-9_-]+)$", parts[1])
+        m = (re.search(r"[?&]blogId=([A-Za-z0-9_-]+)", parts[1])
+             or re.search(r"blog\.naver\.com/(?!PostList|PostView)([A-Za-z0-9_-]+)", parts[1])
+             or re.match(r"^([A-Za-z0-9_-]+)$", parts[1]))
         if not m or not NAVER_ID_RE.match(m.group(1)):
             continue
         bid = m.group(1)
+        # 세 번째 칸 '보관 2023-12-01' 또는 '보관 3년': 그 날짜 이후 지난 글 전체를 보관하고 인사이트 노트를 만든다
+        archive_since = ""
+        extra = parts[2] if len(parts) > 2 else ""
+        am = re.search(r"보관\s*(\d{4}-\d{2}-\d{2})", extra)
+        ym = re.search(r"보관\s*(\d+)\s*년", extra)
+        if am:
+            archive_since = am.group(1)
+        elif ym:
+            archive_since = (now_kst() - timedelta(days=365 * int(ym.group(1)))).strftime("%Y-%m-%d")
         blogs.append({"name": parts[0], "blog_id": bid, "url": "https://blog.naver.com/" + bid,
-                      "rss": "https://rss.blog.naver.com/%s.xml" % bid})
+                      "rss": "https://rss.blog.naver.com/%s.xml" % bid, "archive_since": archive_since})
     return blogs
 
 

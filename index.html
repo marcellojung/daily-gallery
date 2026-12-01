@@ -150,6 +150,21 @@
                background: linear-gradient(135deg, var(--accent-soft), var(--bg)); border: 1px solid var(--line); }
   .blogthumb span { font-size: 11.5px; font-weight: 700; color: var(--accent); letter-spacing: .04em; }
   .blogthumb b { font-size: 18px; color: var(--ink); line-height: 1.3; }
+  .arc { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 14px; box-shadow: var(--shadow); }
+  .arc-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .arc-head b { font-size: 15.5px; }
+  .arc-sub { display: block; color: var(--muted); font-size: 12.5px; }
+  .arc-bars { display: grid; grid-template-columns: auto minmax(0,1fr) auto minmax(0,1fr); gap: 6px 10px; align-items: center; margin-top: 10px; font-size: 12.5px; color: var(--muted); }
+  .arc-bars .meter { margin: 0; }
+  .arc-err { margin-top: 8px; color: var(--warn); font-size: 12.5px; }
+  .arc-wait { margin-top: 8px; color: var(--muted); font-size: 13px; }
+  .arc-note { margin-top: 6px; }
+  .arc-note .full { max-height: 70vh; overflow: auto; padding-right: 6px; }
+  .full blockquote { margin: 6px 0; padding: 4px 10px; border-left: 3px solid var(--line); color: var(--muted); font-size: 13px; }
+  .mdtable { overflow-x: auto; margin: 6px 0; }
+  .mdtable table { border-collapse: collapse; font-size: 13px; width: 100%; }
+  .mdtable th, .mdtable td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+  .mdtable th { background: var(--bg); }
   .card.focus { box-shadow: 0 0 0 2px var(--accent), var(--shadow); }
   .nm-back { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.35); display: flex; align-items: flex-start; justify-content: center; padding: 10vh 16px 16px; }
   .nm { width: min(560px, 100%); background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 16px; padding: 18px;
@@ -295,7 +310,11 @@
   // 출처(context): {source_type, source_id, source_title, source_url, quote}
   function contextFrom(el) {
     var ctx = { source_type: "free", source_id: "", source_title: "", source_url: "", quote: "" };
-    var vid = el && el.getAttribute("data-vid"), day = el && el.getAttribute("data-info");
+    var vid = el && el.getAttribute("data-vid"), day = el && el.getAttribute("data-info"), arc = el && el.getAttribute("data-arc");
+    if (arc) {
+      var A = (G.archives || []).filter(function (a) { return a.blog_id === arc; })[0];
+      return { source_type: "free", source_id: "", source_title: (A ? A.name : arc) + " 인사이트 노트", source_url: "https://blog.naver.com/" + arc, quote: "" };
+    }
     if (!vid && !day && el && el.classList.contains("fab")) {
       var tab = (location.hash.replace(/^#/, "").split("/")[0]) || "info";
       if (tab === "info" && state.infoDate) day = state.infoDate;
@@ -313,7 +332,7 @@
   function srcLabel(n) {
     if (n.source_type === "video") return kindName(n.source_id) + " · " + (n.source_title || n.source_id);
     if (n.source_type === "infographic") return "시황 " + dayLabel(n.source_id) + (n.source_title ? " · " + n.source_title : "");
-    return "";
+    return n.source_title || "";
   }
 
   var modal = null;
@@ -325,7 +344,7 @@
     back.className = "nm-back"; back.id = "nm";
     back.innerHTML = '<div class="nm" role="dialog" aria-modal="true" aria-label="아이디어">' +
       '<div class="nm-h"><b>' + (editing ? "아이디어 고치기" : "아이디어 추가") + '</b><button type="button" data-nm="close" aria-label="닫기">✕</button></div>' +
-      (c.source_type && c.source_type !== "free" ? '<div class="nm-src">출처 <b>' + esc(srcLabel(c)) + "</b>" + (editing ? "" : '<button type="button" data-nm="nosrc">출처 빼기</button>') + "</div>" : "") +
+      (srcLabel(c) ? '<div class="nm-src">출처 <b>' + esc(srcLabel(c)) + "</b>" + (editing ? "" : '<button type="button" data-nm="nosrc">출처 빼기</button>') + "</div>" : "") +
       (c.quote ? "<blockquote>" + esc(c.quote) + "</blockquote>" : "") +
       '<textarea placeholder="떠오른 생각, 확인해 볼 것, 관련 종목…">' + esc(editing ? editNote.text : "") + "</textarea>" +
       '<div class="err" hidden></div>' +
@@ -529,6 +548,25 @@
       (v.one_liner ? '<p class="one">' + esc(v.one_liner) + "</p>" : "") + ideas + tags + full + "</div></article>";
   }
 
+  // ---------- 블로그 지난 글 보관 · 인사이트 노트 ----------
+  function archivePanel() {
+    var list = G.archives || [];
+    if (!list.length || state.kind === "youtube") return "";
+    return list.map(function (a) {
+      var pctF = a.total ? Math.round(a.fetched / a.total * 100) : 0, pctD = a.total ? Math.round(a.digested / a.total * 100) : 0;
+      var stage = !a.listing_done ? "글 목록 모으는 중" : a.fetched < a.total ? "원문 보관 중" : a.digested < a.total ? "글마다 요약 중" : a.note ? "완료 · 매주 새 글 반영" : "인사이트 노트 만드는 중";
+      var head = '<div class="arc-head"><div><b>' + esc(a.name) + ' 인사이트 노트</b><span class="arc-sub">' + esc(a.since) + " 이후 글 " + a.total + "개 · " + esc(stage) +
+        (a.note_built_at ? " · 노트 " + esc(a.note_built_at.slice(5, 10).replace("-", ".")) + " 갱신" : "") + "</span></div>" +
+        '<button class="add-btn" data-note-add data-arc="' + esc(a.blog_id) + '">＋ 아이디어</button></div>' +
+        (a.digested < a.total || !a.note ? '<div class="arc-bars"><span>원문 ' + a.fetched + "/" + a.total + '</span><div class="meter"><i style="width:' + pctF + '%"></i></div>' +
+          "<span>요약 " + a.digested + "/" + a.total + '</span><div class="meter"><i style="width:' + pctD + '%"></i></div></div>' : "") +
+        (a.error ? '<div class="arc-err">⚠ ' + esc(friendlyError(a.error)) + "</div>" : "");
+      var body = a.note_html ? '<details class="arc-note"' + (state.arcOpen === a.blog_id ? " open" : "") + ' data-arc-open="' + esc(a.blog_id) + '"><summary>노트 펼치기</summary><div class="full">' + a.note_html + "</div></details>"
+        : '<div class="arc-wait">원문 보관과 글별 요약이 끝나면 노트가 만들어져요. 업데이트할 때마다 조금씩 진행돼요.</div>';
+      return '<section class="arc">' + head + body + "</section>";
+    }).join("");
+  }
+
   function renderYT() {
     var channels = ["전체"];
     G.videos.forEach(function (v) { if (v.channel && channels.indexOf(v.channel) === -1) channels.push(v.channel); });
@@ -565,7 +603,7 @@
       body += videoCard(v);
     });
     if (!vids.length) body = '<div class="empty">' + (G.videos.length ? "조건에 맞는 영상이 없어요." : "아직 요약된 영상이 없어요.<br>매일 08:00·16:30에 최근 24시간 영상을 확인해 요약해요. 지금 바로 하려면 앱의 '지금 업데이트'를 누르세요.") + "</div>";
-    $main.innerHTML = updateBar("yt") + warn + '<div class="toolbar">' + chips + '<input type="search" id="q" placeholder="제목·종목·키워드 검색" value="' + esc(state.q) + '"></div><div id="vlist">' + body + "</div>";
+    $main.innerHTML = updateBar("yt") + warn + archivePanel() + '<div class="toolbar">' + chips + '<input type="search" id="q" placeholder="제목·종목·키워드 검색" value="' + esc(state.q) + '"></div><div id="vlist">' + body + "</div>";
     $main.querySelector(".toolbar").onclick = function (e) {
       var b = e.target.closest(".chip"); if (!b) return;
       if (b.hasAttribute("data-seenf")) state.seen = b.getAttribute("data-seenf");
@@ -573,6 +611,9 @@
       else state.channel = b.getAttribute("data-ch");
       renderYT();
     };
+    $main.querySelectorAll("details[data-arc-open]").forEach(function (d) {
+      d.addEventListener("toggle", function () { state.arcOpen = d.open ? d.getAttribute("data-arc-open") : ""; });
+    });
     document.getElementById("vlist").onclick = function (e) {
       var sb = e.target.closest("[data-seen]");
       if (sb) {
@@ -708,6 +749,8 @@
       if (n.source_type === "video") {
         srcHtml = kindName(n.source_id) + ' · <a href="#yt/' + esc(n.source_id) + '">' + esc(n.source_title || n.source_id) + "</a>" +
           (n.source_url ? ' · <a href="' + esc(n.source_url) + '" target="_blank" rel="noopener">' + (isBlogId(n.source_id) ? "원문" : "영상") + " ↗</a>" : "");
+      } else if (n.source_type === "free" && n.source_title) {
+        srcHtml = n.source_url ? '<a href="' + esc(n.source_url) + '" target="_blank" rel="noopener">' + esc(n.source_title) + " ↗</a>" : esc(n.source_title);
       } else if (n.source_type === "infographic") {
         srcHtml = '<a href="#info/' + esc(n.source_id) + '">시황 ' + esc(dayLabel(n.source_id)) + "</a>" + (n.source_title ? " · " + esc(n.source_title) : "");
       }

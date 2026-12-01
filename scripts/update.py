@@ -178,6 +178,14 @@ def run(args, now):
     print("요약 중…", flush=True)
     summ = summarize_local.run()
     build.main()
+    archives = []
+    try:  # 지난 글 전체 보관·요약·인사이트 노트 (blogs.md에 '보관'이 적힌 블로그만, 한 번에 조금씩)
+        import blog_archive
+        if not retry and blog_archive.archive_blogs():
+            print("블로그 지난 글 보관·정리 중…", flush=True)
+            archives = blog_archive.run()
+    except Exception as exc:
+        print("블로그 보관 중 문제: %s" % exc, flush=True)
 
     prev = load_json(LAST_PATH, {})
     record = {
@@ -196,6 +204,7 @@ def run(args, now):
         "last_success_at": (now.isoformat(timespec="seconds") if fetched_ok and not retry
                             else prev.get("last_success_at")),
         "target": args.target,
+        "archives": archives,
     }
     if getattr(args, "auto_retry", False):
         slot = latest_slot(now).isoformat()

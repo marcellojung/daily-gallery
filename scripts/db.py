@@ -260,7 +260,9 @@ def export_notes(con):
         elif n["source_type"] == "infographic":
             src = "시황 인포그래픽 %s" % n["source_id"]
         else:
-            src = ""
+            src = n.get("source_title") or ""
+            if src and n.get("source_url"):
+                src = "[%s](%s)" % (src, n["source_url"])
         lines.append("  <sub>%s%s</sub>" % ((n["created_at"] or "")[11:16], " · " + src if src else ""))
     tmp = NOTES_MD + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:

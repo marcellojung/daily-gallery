@@ -31,9 +31,27 @@ def inline(text):
 
 
 def md_to_html(md):
-    out, in_list = [], False
+    out, in_list, in_table = [], False, False
     for raw in md.splitlines():
         line = raw.rstrip()
+        # 표: | a | b |
+        if line.strip().startswith("|") and line.strip().endswith("|"):
+            cells = [c.strip() for c in line.strip()[1:-1].split("|")]
+            if all(re.match(r"^:?-{2,}:?$", c) for c in cells if c):
+                continue
+            if in_list:
+                out.append("</ul>")
+                in_list = False
+            if not in_table:
+                out.append('<div class="mdtable"><table>')
+                in_table = True
+                out.append("<tr>%s</tr>" % "".join("<th>%s</th>" % inline(c) for c in cells))
+            else:
+                out.append("<tr>%s</tr>" % "".join("<td>%s</td>" % inline(c) for c in cells))
+            continue
+        if in_table:
+            out.append("</table></div>")
+            in_table = False
         bullet = re.match(r"^\s*[-*]\s+(.*)$", line)
         if bullet:
             if not in_list:
@@ -46,6 +64,10 @@ def md_to_html(md):
             in_list = False
         if not line.strip():
             continue
+        q = re.match(r"^>\s?(.*)$", line)
+        if q:
+            out.append("<blockquote>%s</blockquote>" % inline(q.group(1)))
+            continue
         h = re.match(r"^(#{1,4})\s+(.*)$", line)
         if h:
             level = min(len(h.group(1)) + 2, 6)
@@ -54,6 +76,8 @@ def md_to_html(md):
             out.append("<p>%s</p>" % inline(line))
     if in_list:
         out.append("</ul>")
+    if in_table:
+        out.append("</table></div>")
     return "\n".join(out)
 
 
@@ -162,6 +186,25 @@ def collect_videos():
     return videos
 
 
+def collect_archives():
+    """blogs.md에 '보관'이 적힌 블로그의 진행 상황과 인사이트 노트."""
+    try:
+        import blog_archive
+        blogs = blog_archive.archive_blogs()
+    except Exception:  # blogs.md가 없거나 형식 문제
+        return []
+    out = []
+    for b in blogs:
+        pr = blog_archive.progress(b)
+        note = blog_archive.paths(b["blog_id"])["note"]
+        if os.path.exists(note):
+            with open(note, encoding="utf-8") as f:
+                text = f.read()
+            pr["note_html"] = md_to_html(re.sub(r"^# .*\n", "", text, count=1))
+        out.append(pr)
+    return out
+
+
 def main():
     ensure_dirs()
     con = db.connect()
@@ -181,6 +224,7 @@ def main():
             "infographics": db.all_infographics(con),
             "videos": videos,
             "daily": db.daily(con),
+            "archives": collect_archives(),
             "fetch_status": load_json(os.path.join(DATA_DIR, "fetch_status.json"), None),
             "last_update": load_json(os.path.join(DATA_DIR, "last_update.json"), None),
         }
