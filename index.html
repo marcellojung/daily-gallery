@@ -113,7 +113,7 @@
   table.db tr.open td { background: var(--accent-soft); }
   table.db tr.detail td { background: var(--bg); }
   .count { color: var(--muted); font-size: 13.5px; }
-  .note { color: var(--muted); font-size: 12.5px; margin-top: 10px; }
+  .tbl-note { color: var(--muted); font-size: 12.5px; margin-top: 10px; line-height: 1.6; }
   .upd { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
   .upd-btn { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--accent); background: var(--accent); color: #fff;
              border-radius: 999px; padding: 6px 14px; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
@@ -696,7 +696,7 @@
       '<input type="search" id="tq" placeholder="제목·요약·종목 검색" value="' + esc(state.tQ) + '"></div>' +
       (rows.length ? '<div class="box tablewrap"><table class="db"><thead>' + head + "</thead><tbody>" + body + "</tbody></table></div>"
         : '<div class="empty">조건에 맞는 영상이 없어요.</div>') +
-      '<p class="note">' + (native ? "'봤음' 표시는 <code>data/gallery.db</code>에 저장돼요. 이 표는 매 업데이트마다 누적되며 DB Browser for SQLite 등으로 직접 열 수도 있어요."
+      '<p class="tbl-note">' + (native ? "'봤음' 표시는 <code>data/gallery.db</code>에 저장돼요. 이 표는 매 업데이트마다 누적되며 DB Browser for SQLite 등으로 직접 열 수도 있어요."
         : "브라우저로 열어서 '봤음' 표시는 이 브라우저에만 저장돼요. 맥 앱에서 표시하면 <code>data/gallery.db</code>에 저장됩니다.") + "</p>";
     document.getElementById("tch").onchange = function () { state.tChannel = this.value; renderTable(); };
     document.getElementById("daily").onclick = function (e) {
