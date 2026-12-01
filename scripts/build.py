@@ -145,6 +145,7 @@ def collect_videos():
             "summary_md": body, "status": "done",
             "summarizer": meta.get("summarizer", ""), "summarized_at": meta.get("summarized_at", ""),
             "file": os.path.relpath(path, ROOT),
+            "kind": meta.get("kind") or ("blog" if vid.startswith("nb-") else "youtube"),
         })
     done = {v["id"] for v in videos}
     for path in glob.glob(os.path.join(QUEUE_DIR, "*.json")):
@@ -155,6 +156,7 @@ def collect_videos():
             "id": q["id"], "date": (q.get("published") or "")[:10], "channel": q.get("channel", ""),
             "title": q.get("title", ""), "url": q.get("url", ""), "published": q.get("published", ""),
             "source": "", "one_liner": "", "ideas": [], "tags": [], "summary_md": "", "status": "pending",
+            "kind": q.get("kind") or ("blog" if q["id"].startswith("nb-") else "youtube"),
         })
     videos.sort(key=lambda v: (v["date"], v["published"]), reverse=True)
     return videos

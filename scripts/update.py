@@ -164,6 +164,16 @@ def run(args, now):
 
     fetch = fetch_youtube.main(["--no-build"] + (["--only-failed"] if retry else [])) or {}
     fetched_ok = any(c.get("ok") for c in fetch.get("channels", []))
+    # 블로그(blogs.md) 새 글 확인 — 결과는 fetch_status.json에 합쳐진다
+    try:
+        import fetch_blogs
+        blog = fetch_blogs.main(["--only-failed"] if retry else [])
+        fetched_ok = fetched_ok or any(c.get("ok") for c in blog.get("channels", []))
+        fetch = dict(fetch, queued=list(fetch.get("queued", [])) + blog.get("queued", []))
+    except Exception as exc:  # 블로그 쪽 문제로 유튜브 업데이트가 멈추지 않게
+        print("블로그 확인 실패: %s" % exc, flush=True)
+    status_now = load_json(os.path.join(DATA_DIR, "fetch_status.json"), {}) or {}
+    fetch = dict(fetch, channels=status_now.get("channels", fetch.get("channels", [])))
     upgrades = queue_transcript_upgrades(fetch_youtube)
     print("요약 중…", flush=True)
     summ = summarize_local.run()
@@ -196,7 +206,7 @@ def run(args, now):
     save_json(LAST_PATH, record)
     build.main()  # 상태 반영
 
-    msg = "%s · 새 영상 %d개 · 요약 %d개" % ("다시 수집 완료" if retry else "완료", record["new_videos"], record["summarized"])
+    msg = "%s · 새 영상·글 %d개 · 요약 %d개" % ("다시 수집 완료" if retry else "완료", record["new_videos"], record["summarized"])
     if upgrades:
         msg += " · 자막으로 다시 요약 %d개" % upgrades
     if record["pending"]:

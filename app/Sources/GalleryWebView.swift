@@ -114,7 +114,7 @@ struct GalleryWebView: NSViewRepresentable {
             // {action: "watch", id: "<영상ID>", on: true/false}
             guard action == "watch",
                   let id = body["id"] as? String,
-                  id.range(of: "^[A-Za-z0-9_-]{11}$", options: .regularExpression) != nil,
+                  id.range(of: "^[A-Za-z0-9_-]{6,80}$", options: .regularExpression) != nil,
                   let root = root else { return }
             let on = (body["on"] as? Bool) ?? false
             weak var web = message.webView

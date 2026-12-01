@@ -146,6 +146,10 @@
           cursor: pointer; opacity: .55; padding: 0 2px; }
   .ideas li:hover .grab, .grab:focus { opacity: 1; }
   .grab.got { opacity: 1; color: var(--muted); cursor: default; }
+  .blogthumb { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 4px; padding: 14px 16px; text-decoration: none;
+               background: linear-gradient(135deg, var(--accent-soft), var(--bg)); border: 1px solid var(--line); }
+  .blogthumb span { font-size: 11.5px; font-weight: 700; color: var(--accent); letter-spacing: .04em; }
+  .blogthumb b { font-size: 18px; color: var(--ink); line-height: 1.3; }
   .card.focus { box-shadow: 0 0 0 2px var(--accent), var(--shadow); }
   .nm-back { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.35); display: flex; align-items: flex-start; justify-content: center; padding: 10vh 16px 16px; }
   .nm { width: min(560px, 100%); background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 16px; padding: 18px;
@@ -192,7 +196,7 @@
     <div class="brand">데일리 갤러리<small>투자 아이디어 노트</small></div>
     <nav>
       <a href="#info" data-tab="info">시황 인포그래픽</a>
-      <a href="#yt" data-tab="yt">유튜브 요약</a>
+      <a href="#yt" data-tab="yt">유튜브·블로그</a>
       <a href="#db" data-tab="db">데이터 표</a>
       <a href="#ideas" data-tab="ideas">내 아이디어</a>
     </nav>
@@ -208,7 +212,7 @@
 <script>
 (function () {
   var G = window.GALLERY || { infographics: [], videos: [], fetch_status: null, built_at: "" };
-  var state = { channel: "전체", q: "", ideaQ: "", seen: "all",
+  var state = { channel: "전체", kind: "all", q: "", ideaQ: "", seen: "all",
                 tChannel: "전체", tSeen: "all", tQ: "", tDay: "", sortKey: "date", sortDir: -1, openId: "" };
 
   // ---------- '봤어요' 표시 ----------
@@ -276,6 +280,8 @@
     cb(res || { ok: false });
   };
   function notesFor(type, id) { return notes.filter(function (n) { return n.source_type === type && n.source_id === id; }); }
+  function isBlogId(id) { return /^nb-/.test(String(id || "")); }
+  function kindName(id) { return isBlogId(id) ? "블로그" : "유튜브"; }
   function videoById(id) { return G.videos.filter(function (v) { return v.id === id; })[0]; }
   function infoByDate(d) { return G.infographics.filter(function (x) { return x.date === d; })[0]; }
 
@@ -305,7 +311,7 @@
     return ctx;
   }
   function srcLabel(n) {
-    if (n.source_type === "video") return "유튜브 · " + (n.source_title || n.source_id);
+    if (n.source_type === "video") return kindName(n.source_id) + " · " + (n.source_title || n.source_id);
     if (n.source_type === "infographic") return "시황 " + dayLabel(n.source_id) + (n.source_title ? " · " + n.source_title : "");
     return "";
   }
@@ -395,10 +401,10 @@
   var UPD = {
     info: { target: "rebuild", label: "인포그래픽 다시 읽기",
             hint: "저장된 인포그래픽 파일을 다시 읽어요. 그날 인포그래픽은 Claude 예약 작업이 07:52·19:52에 이 폴더로 저장해요." },
-    yt: { target: "youtube", label: "새 영상 확인·요약",
-          hint: "구독 채널의 최근 24시간 새 영상을 확인해 요약하고 모든 탭을 갱신해요. 몇 분 걸릴 수 있어요." },
+    yt: { target: "youtube", label: "새 영상·글 확인",
+          hint: "구독 채널·블로그의 최근 24시간 새 영상과 글을 확인해 요약하고 모든 탭을 갱신해요. 몇 분 걸릴 수 있어요." },
     db: { target: "rebuild", label: "표 다시 만들기",
-          hint: "저장된 요약 파일로 데이터 표를 다시 만들어요(몇 초). 새 영상까지 가져오려면 '유튜브 요약' 탭의 '새 영상 확인·요약'을 누르세요." }
+          hint: "저장된 요약 파일로 데이터 표를 다시 만들어요(몇 초). 새 영상·글까지 가져오려면 '유튜브·블로그' 탭의 '새 영상·글 확인'을 누르세요." }
   };
   function runMsg(cfg) {
     if (!runState.busy) return cfg.hint;
@@ -490,6 +496,7 @@
 
   function matches(v) {
     if (state.channel !== "전체" && v.channel !== state.channel) return false;
+    if (state.kind !== "all" && (v.kind || "youtube") !== state.kind) return false;
     if (state.seen === "unseen" && isSeen(v)) return false;
     if (state.seen === "seen" && !isSeen(v)) return false;
     if (!state.q) return true;
@@ -498,9 +505,14 @@
   }
 
   function videoCard(v) {
-    var thumb = "https://i.ytimg.com/vi/" + encodeURIComponent(v.id) + "/mqdefault.jpg";
+    var blog = v.kind === "blog";
+    var thumbHtml = blog
+      ? '<a class="thumb blogthumb" href="' + esc(v.url) + '" target="_blank" rel="noopener"><span>블로그</span><b>' + esc(v.channel) + "</b></a>"
+      : '<a class="thumb" href="' + esc(v.url) + '" target="_blank" rel="noopener"><img loading="lazy" src="https://i.ytimg.com/vi/' + encodeURIComponent(v.id) + '/mqdefault.jpg" alt=""></a>';
     var src = v.status === "pending" ? '<span class="badge pending">요약 대기 중</span>'
       : v.source === "transcript" ? '<span class="badge">자막 기반 요약</span>'
+      : v.source === "post" ? '<span class="badge">본문 기반 요약</span>'
+      : v.source === "rss" ? '<span class="badge">요약문 기반</span>'
       : v.source ? '<span class="badge">영상 설명 기반 요약</span>' : "";
     var mine = notesFor("video", v.id), got = {};
     mine.forEach(function (n) { if (n.quote) got[n.quote] = 1; });
@@ -510,8 +522,8 @@
     }).join("") + "</ul></div>" : "";
     var tags = v.tags.length ? '<div class="tags">' + v.tags.map(function (t) { return '<span class="tag" data-tag="' + esc(t) + '">#' + esc(t) + "</span>"; }).join("") + "</div>" : "";
     var full = v.html ? '<details><summary>전체 요약 보기</summary><div class="full">' + v.html + "</div></details>" : "";
-    return '<article class="card' + (isSeen(v) ? " seen" : "") + (state.focus === v.id ? " focus" : "") + '" id="v-' + esc(v.id) + '"><a class="thumb" href="' + esc(v.url) + '" target="_blank" rel="noopener"><img loading="lazy" src="' + thumb + '" alt=""></a><div>' +
-      '<div class="meta"><span class="ch">' + esc(v.channel) + "</span>" + (v.published ? '<span title="' + esc(v.published) + '">' + esc(uploadLabel(v.published)) + " 업로드</span>" : "") + src + seenButton(v) + '<button class="add-btn" data-note-add data-vid="' + esc(v.id) + '">＋ 아이디어</button>' +
+    return '<article class="card' + (isSeen(v) ? " seen" : "") + (state.focus === v.id ? " focus" : "") + '" id="v-' + esc(v.id) + '">' + thumbHtml + "<div>" +
+      '<div class="meta"><span class="ch">' + esc(v.channel) + "</span>" + (v.published ? '<span title="' + esc(v.published) + '">' + esc(uploadLabel(v.published)) + (blog ? " 게시" : " 업로드") + "</span>" : "") + src + seenButton(v) + '<button class="add-btn" data-note-add data-vid="' + esc(v.id) + '">＋ 아이디어</button>' +
         (mine.length ? '<a class="mine" href="#ideas/video/' + esc(v.id) + '">내 아이디어 ' + mine.length + "</a>" : "") + "</div>" +
       '<h3><a href="' + esc(v.url) + '" target="_blank" rel="noopener">' + esc(v.title) + "</a></h3>" +
       (v.one_liner ? '<p class="one">' + esc(v.one_liner) + "</p>" : "") + ideas + tags + full + "</div></article>";
@@ -520,7 +532,12 @@
   function renderYT() {
     var channels = ["전체"];
     G.videos.forEach(function (v) { if (v.channel && channels.indexOf(v.channel) === -1) channels.push(v.channel); });
-    var chips = channels.map(function (c) { return '<button class="chip ' + (c === state.channel ? "on" : "") + '" data-ch="' + esc(c) + '">' + esc(c) + "</button>"; }).join("");
+    var chips = channels.map(function (c) { return '<button class="chip ' + (c === state.channel ? "on" : "") + '" data-ch="' + esc(c) + '">' + esc(c === "전체" ? "모든 채널" : c) + "</button>"; }).join("");
+    if (G.videos.some(function (v) { return v.kind === "blog"; })) {
+      chips = [["all", "전체"], ["youtube", "유튜브"], ["blog", "블로그"]].map(function (o) {
+        return '<button class="chip ' + (state.kind === o[0] ? "on" : "") + '" data-kind="' + o[0] + '">' + o[1] + "</button>";
+      }).join("") + '<span class="sep"></span>' + chips;
+    }
     var unseenN = G.videos.filter(function (v) { return !isSeen(v); }).length;
     chips += '<span class="sep"></span>' + [["all", "모두"], ["unseen", "안 본 것 " + unseenN], ["seen", "본 것"]].map(function (o) {
       return '<button class="chip ' + (state.seen === o[0] ? "on" : "") + '" data-seenf="' + o[0] + '">' + esc(o[1]) + "</button>";
@@ -551,7 +568,9 @@
     $main.innerHTML = updateBar("yt") + warn + '<div class="toolbar">' + chips + '<input type="search" id="q" placeholder="제목·종목·키워드 검색" value="' + esc(state.q) + '"></div><div id="vlist">' + body + "</div>";
     $main.querySelector(".toolbar").onclick = function (e) {
       var b = e.target.closest(".chip"); if (!b) return;
-      if (b.hasAttribute("data-seenf")) state.seen = b.getAttribute("data-seenf"); else state.channel = b.getAttribute("data-ch");
+      if (b.hasAttribute("data-seenf")) state.seen = b.getAttribute("data-seenf");
+      else if (b.hasAttribute("data-kind")) { state.kind = b.getAttribute("data-kind"); state.channel = "전체"; }
+      else state.channel = b.getAttribute("data-ch");
       renderYT();
     };
     document.getElementById("vlist").onclick = function (e) {
@@ -616,11 +635,11 @@
     }).join("") + "</tr>";
     var body = rows.map(function (v) {
       var seen = isSeen(v), open = state.openId === v.id;
-      var src = v.status === "pending" ? "대기" : v.source === "transcript" ? "자막" : v.source ? "설명" : "";
+      var src = v.status === "pending" ? "대기" : v.source === "transcript" ? "자막" : v.source === "post" ? "본문" : v.source === "rss" ? "요약문" : v.source ? "설명" : "";
       var tr = '<tr data-id="' + esc(v.id) + '" class="' + (seen ? "seen" : "") + (open ? " open" : "") + '">' +
         '<td><input type="checkbox" data-seen="' + esc(v.id) + '"' + (seen ? " checked" : "") + ' title="봤다고 표시"></td>' +
         '<td class="c">' + esc(v.date ? v.date.slice(2).replace(/-/g, ".") : "") + "</td>" +
-        '<td class="c">' + esc(v.channel) + "</td>" +
+        '<td class="c">' + esc(v.channel) + (v.kind === "blog" ? ' <span class="badge">블로그</span>' : "") + "</td>" +
         '<td class="t"><a href="' + esc(v.url) + '" target="_blank" rel="noopener">' + esc(v.title) + "</a></td>" +
         '<td class="o">' + esc(v.one_liner) + "</td>" +
         '<td class="k">' + v.tags.slice(0, 5).map(function (t) { return '<span class="tag" data-tag="' + esc(t) + '">' + esc(t) + "</span>"; }).join(" ") + "</td>" +
@@ -677,7 +696,7 @@
     var openN = notes.filter(function (n) { return n.status !== "done"; }).length;
     var chips = [["all", "전체 " + notes.length], ["open", "진행 중 " + openN], ["done", "완료 " + (notes.length - openN)]].map(function (o) {
       return '<button class="chip ' + (st === o[0] ? "on" : "") + '" data-nst="' + o[0] + '">' + esc(o[1]) + "</button>";
-    }).join("") + '<span class="sep"></span>' + [["all", "모든 출처"], ["infographic", "시황"], ["video", "유튜브"], ["free", "메모"]].map(function (o) {
+    }).join("") + '<span class="sep"></span>' + [["all", "모든 출처"], ["infographic", "시황"], ["video", "유튜브·블로그"], ["free", "메모"]].map(function (o) {
       return '<button class="chip ' + (src === o[0] ? "on" : "") + '" data-nsrc="' + o[0] + '">' + esc(o[1]) + "</button>";
     }).join("") + (src === "one" && state.nOne ? '<button class="chip on" data-nsrc="all">' + esc(srcLabel({ source_type: state.nOne[0], source_id: state.nOne[1],
       source_title: (state.nOne[0] === "video" && videoById(state.nOne[1])) ? videoById(state.nOne[1]).title : "" })).slice(0, 40) + " ✕</button>" : "");
@@ -687,8 +706,8 @@
       if (d !== day) { body += '<div class="day">' + esc(dayLabel(d)) + "</div>"; day = d; }
       var srcHtml = "";
       if (n.source_type === "video") {
-        srcHtml = '유튜브 · <a href="#yt/' + esc(n.source_id) + '">' + esc(n.source_title || n.source_id) + "</a>" +
-          (n.source_url ? ' · <a href="' + esc(n.source_url) + '" target="_blank" rel="noopener">영상 ↗</a>' : "");
+        srcHtml = kindName(n.source_id) + ' · <a href="#yt/' + esc(n.source_id) + '">' + esc(n.source_title || n.source_id) + "</a>" +
+          (n.source_url ? ' · <a href="' + esc(n.source_url) + '" target="_blank" rel="noopener">' + (isBlogId(n.source_id) ? "원문" : "영상") + " ↗</a>" : "");
       } else if (n.source_type === "infographic") {
         srcHtml = '<a href="#info/' + esc(n.source_id) + '">시황 ' + esc(dayLabel(n.source_id)) + "</a>" + (n.source_title ? " · " + esc(n.source_title) : "");
       }

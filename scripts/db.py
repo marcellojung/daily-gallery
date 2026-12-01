@@ -30,7 +30,10 @@ import sqlite3
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import DATA_DIR, ROOT, VIDEO_ID_RE, ensure_dirs, now_kst  # noqa: E402
+from common import DATA_DIR, ROOT, ensure_dirs, now_kst  # noqa: E402
+
+# 콘텐츠 ID: 유튜브 영상ID(11자) 또는 블로그 글 'nb-<블로그아이디>-<글번호>'
+CONTENT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,80}$")
 
 DB_PATH = os.path.join(DATA_DIR, "gallery.db")
 WATCHED_JS = os.path.join(DATA_DIR, "watched.js")
@@ -61,7 +64,8 @@ CREATE TABLE IF NOT EXISTS videos (
   first_seen_at TEXT,             -- DB에 처음 들어온 시각
   updated_at    TEXT,
   watched       INTEGER NOT NULL DEFAULT 0,
-  watched_at    TEXT
+  watched_at    TEXT,
+  kind          TEXT NOT NULL DEFAULT 'youtube'   -- youtube | blog
 );
 CREATE INDEX IF NOT EXISTS videos_date ON videos(date);
 CREATE INDEX IF NOT EXISTS videos_channel ON videos(channel);
@@ -104,6 +108,10 @@ def connect():
     # 저널 파일을 지우지 않고 비우기만 한다(삭제 권한이 없는 환경에서도 동작).
     con.execute("PRAGMA journal_mode=TRUNCATE")
     con.executescript(SCHEMA)
+    # 예전 DB에 새 열 추가 (kind: 유튜브/블로그 구분)
+    cols = {r[1] for r in con.execute("PRAGMA table_info(videos)")}
+    if "kind" not in cols:
+        con.execute("ALTER TABLE videos ADD COLUMN kind TEXT NOT NULL DEFAULT 'youtube'")
     con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', ?)", (SCHEMA_VERSION,))
     return con
 
@@ -119,7 +127,7 @@ def upsert_video(con, v):
     if row and row["status"] == "done" and v["status"] == "pending":
         return  # 이미 요약된 영상을 대기 상태로 되돌리지 않는다
     fields = ("date", "channel", "title", "url", "published", "status", "source", "summarizer",
-              "summarized_at", "one_liner", "summary_md", "file")
+              "summarized_at", "one_liner", "summary_md", "file", "kind")
     values = [v.get(k, "") or "" for k in fields]
     tags = json.dumps(v.get("tags", []), ensure_ascii=False)
     ideas = json.dumps(v.get("ideas", []), ensure_ascii=False)
@@ -189,8 +197,8 @@ def note_op(con, req):
         if not text:
             raise ValueError("내용이 비어 있어요")
         st = req.get("source_type") if req.get("source_type") in NOTE_SOURCES else "free"
-        sid = _clean(req.get("source_id"), 40)
-        if st == "video" and not VIDEO_ID_RE.match(sid):
+        sid = _clean(req.get("source_id"), 80)
+        if st == "video" and not CONTENT_ID_RE.match(sid):
             st, sid = "free", ""
         url = _clean(req.get("source_url"), 300)
         if url and not url.startswith("https://"):
@@ -246,7 +254,7 @@ def export_notes(con):
         if n.get("quote"):
             lines.append("  > " + n["quote"].replace("\n", " "))
         if n["source_type"] == "video":
-            src = "유튜브 · %s" % (n["source_title"] or n["source_id"])
+            src = "%s · %s" % ("블로그" if str(n["source_id"]).startswith("nb-") else "유튜브", n["source_title"] or n["source_id"])
             if n.get("source_url"):
                 src = "[%s](%s)" % (src, n["source_url"])
         elif n["source_type"] == "infographic":
@@ -274,7 +282,7 @@ def main(argv):
     con = connect()
     try:
         if cmd == "watch":
-            if len(argv) < 3 or not VIDEO_ID_RE.match(argv[1]) or argv[2] not in ("on", "off", "1", "0"):
+            if len(argv) < 3 or not CONTENT_ID_RE.match(argv[1]) or argv[2] not in ("on", "off", "1", "0"):
                 print("사용법: db.py watch <영상ID> on|off", file=sys.stderr)
                 return 2
             with con:
