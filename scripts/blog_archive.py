@@ -238,7 +238,7 @@ def step_digest(blog, idx, claude, max_batches):
         if not v.get("digest") and os.path.exists(os.path.join(p["digests"], k + ".md")):
             v["digest"] = True
     todo = [k for k, v in sorted(idx["posts"].items(), key=lambda kv: kv[1].get("date", ""))
-            if v.get("file") and not v.get("digest")]
+            if v.get("file") and not v.get("digest") and v.get("digest_tries", 0) < 3]
     done = 0
     for b in range(0, len(todo), DIGEST_BATCH):
         if max_batches and b // DIGEST_BATCH >= max_batches:
@@ -260,7 +260,8 @@ def step_digest(blog, idx, claude, max_batches):
         got = {parts[i]: parts[i + 1].strip() for i in range(1, len(parts) - 1, 2)}
         for log_no in batch:
             text = got.get(log_no)
-            if not text:
+            if not text:  # 묶음 결과에서 빠진 글: 다음에 다시 (3번까지)
+                idx["posts"][log_no]["digest_tries"] = idx["posts"][log_no].get("digest_tries", 0) + 1
                 continue
             rec = idx["posts"][log_no]
             with open(os.path.join(p["digests"], log_no + ".md"), "w", encoding="utf-8") as f:
@@ -345,7 +346,8 @@ def step_insights(blog, idx, claude, force=False):
     posts = idx["posts"]
     if not posts:
         return False
-    ready = idx["listing_done"] and all(v.get("digest") or v.get("fetch_error") for v in posts.values())
+    ready = idx["listing_done"] and all(v.get("digest") or v.get("fetch_error") or v.get("digest_tries", 0) >= 3
+                                        for v in posts.values())
     if not (ready or force):
         return False
     meta = idx.setdefault("insights", {})
