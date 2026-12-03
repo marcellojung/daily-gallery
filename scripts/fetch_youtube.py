@@ -336,21 +336,33 @@ def fetch_transcript(ytdlp, video_id):
     tmp = tempfile.mkdtemp(prefix="dg-sub-")
     try:
         files, last_err = [], ""
+        # 영어 영상에 한국어(ko)를 요청하면 유튜브가 자동 번역 자막을 만들어야 해서 429를 자주 준다.
+        # 그래서 한 언어가 429여도 바로 '유튜브가 막았다'고 보지 않고 다음 언어(영어 원본)부터 받아 본다.
+        # 모든 언어가 429일 때만 잠시 기다렸다 한 번 더, 그래도 막히면 이번 실행의 남은 영상은 건너뛴다.
+        limited_steps = []
         for langs in SUB_LANG_STEPS:
             files, last_err = _run_subs(ytdlp, video_id, langs, tmp)
-            if not files and "429" in last_err:
-                log("유튜브 요청 제한(429) — %d초 기다렸다 다시 시도" % RETRY_WAIT_SEC)
-                time.sleep(RETRY_WAIT_SEC)
-                files, last_err = _run_subs(ytdlp, video_id, langs, tmp)
-                if not files and "429" in last_err:
-                    _rate_limited[0] = True
-                    break
             if files:
                 break
+            if "429" in last_err:
+                limited_steps.append(langs)
+        if not files and limited_steps and len(limited_steps) == len(SUB_LANG_STEPS):
+            log("유튜브 요청 제한(429) — %d초 기다렸다 다시 시도" % RETRY_WAIT_SEC)
+            time.sleep(RETRY_WAIT_SEC)
+            for langs in SUB_LANG_STEPS:
+                files, last_err = _run_subs(ytdlp, video_id, langs, tmp)
+                if files or "429" not in last_err:
+                    break
+            if not files and "429" in last_err:
+                _rate_limited[0] = True
+        elif not files and limited_steps:
+            last_err = "429: %s 자막 요청이 막힘 (다른 언어 자막은 없음)" % limited_steps[0]
         files = sorted(files, key=lambda p: (".ko" not in p, "orig" in p, p))
         if not files:
-            if "429" in last_err:
+            if _rate_limited[0]:
                 last_status[0] = "limited"
+            elif "429" in last_err:
+                last_status[0] = "error"  # 이 영상의 한 언어만 막힘 — 다른 영상은 계속, 횟수는 세지 않음
             elif not last_err or "no subtitles" in last_err.lower() or "there are no" in last_err.lower():
                 last_status[0] = "none"
             else:
