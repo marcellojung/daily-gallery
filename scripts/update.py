@@ -7,6 +7,8 @@
   python3 scripts/update.py --target retry    # 지난번 수집에 실패한 채널만 다시 수집 + 남은 요약 처리
   python3 scripts/update.py --target rebuild  # 영상 확인 없이 파일 → DB → 페이지만 다시 만들기
                                               # (인포그래픽·데이터 표·아이디어 탭의 '다시 읽기' 버튼)
+  python3 scripts/update.py --target subs     # 설명 기반 요약 전부 자막을 다시 받아 보고, 받은 것은 다시 요약
+                                              # (유튜브 요약 탭의 '자막 다시 받기' 버튼)
 """
 import argparse
 import fcntl
@@ -76,37 +78,73 @@ def covered(now):
         return False
 
 
-UPGRADE_DAYS = 3
-UPGRADE_MAX = 6
+UPGRADE_DAYS = 7     # 설명 기반 요약을 자막으로 다시 만들어 보는 기간(업로드 후 며칠까지)
+UPGRADE_MAX = 6      # 업데이트 한 번에 자막으로 다시 요약할 최대 개수
+UPGRADE_TRIES = 2    # '자막이 정말 없음'으로 확인되면 몇 번까지 다시 볼지 (429·네트워크 문제는 세지 않음)
+TRIED_PATH = os.path.join(DATA_DIR, "transcript_tried.json")
 
 
-def queue_transcript_upgrades(fetch_youtube):
-    """설명 기반으로 요약된 최근 영상에 자막이 생겼으면 다시 요약하도록 queue에 넣는다."""
+def description_videos(days=None):
+    """설명 기반으로 요약된 유튜브 영상 [(meta, path)] — 최신 것부터. days를 주면 그 기간 안만."""
     import glob
     import build
-    from common import QUEUE_DIR, SUMMARY_DIR, save_json as _save
-    ytdlp = fetch_youtube.find_ytdlp()
-    if not ytdlp:
-        return 0
-    tried_path = os.path.join(DATA_DIR, "transcript_tried.json")
-    tried = load_json(tried_path, {})
-    cutoff = (now_kst() - timedelta(days=UPGRADE_DAYS)).isoformat()
-    added = 0
+    from common import SUMMARY_DIR
+    cutoff = (now_kst() - timedelta(days=days)).isoformat() if days else ""
+    out = []
     for path in sorted(glob.glob(os.path.join(SUMMARY_DIR, "*", "*.md")), reverse=True):
-        if added >= UPGRADE_MAX:
-            break
         with open(path, encoding="utf-8", errors="ignore") as f:
             meta, _ = build.split_frontmatter(f.read())
-        vid = meta.get("id") or os.path.basename(path)[:-3]
-        if meta.get("source") != "description" or (meta.get("published") or "") < cutoff:
+        if meta.get("source") != "description":
             continue
-        if tried.get(vid, 0) >= 2 or os.path.exists(os.path.join(QUEUE_DIR, vid + ".json")):
+        if cutoff and (meta.get("published") or "") < cutoff:
             continue
+        meta.setdefault("id", os.path.basename(path)[:-3])
+        out.append((meta, path))
+    return out
+
+
+def queue_transcript_upgrades(fetch_youtube, force=False):
+    """설명 기반으로 요약된 영상에 자막이 생겼으면 다시 요약하도록 queue에 넣는다.
+
+    force=False(업데이트마다): 최근 UPGRADE_DAYS일, 최대 UPGRADE_MAX개, '자막 없음'이 UPGRADE_TRIES번 확인된 영상은 건너뜀.
+    force=True('자막 다시 받기' 버튼): 기간·횟수 제한 없이 설명 기반 영상 전부.
+    유튜브가 429로 막으면 그 자리에서 멈추고, 못 본 영상은 시도로 세지 않는다.
+    돌려주는 값: {"added", "checked", "none", "limited", "left"}
+    """
+    from common import QUEUE_DIR, save_json as _save
+    res = {"added": 0, "checked": 0, "none": 0, "limited": False, "left": 0}
+    ytdlp = fetch_youtube.find_ytdlp()
+    if not ytdlp:
+        return res
+    tried = load_json(TRIED_PATH, {}) or {}
+    todo = []
+    for meta, _ in description_videos(None if force else UPGRADE_DAYS):
+        vid = meta["id"]
+        if os.path.exists(os.path.join(QUEUE_DIR, vid + ".json")):
+            continue
+        if not force and tried.get(vid, 0) >= UPGRADE_TRIES:
+            continue
+        todo.append(meta)
+    for i, meta in enumerate(todo):
+        vid = meta["id"]
+        if (not force and res["added"] >= UPGRADE_MAX) or fetch_youtube._rate_limited[0]:
+            res["limited"] = res["limited"] or fetch_youtube._rate_limited[0]
+            res["left"] = len(todo) - i
+            break
         print("자막 확인 중: %s" % meta.get("title", vid), flush=True)
         transcript, lang = fetch_youtube.fetch_transcript(ytdlp, vid)
+        status = fetch_youtube.last_status[0]
+        res["checked"] += 1
         if not transcript:
-            tried[vid] = tried.get(vid, 0) + 1
+            if status == "none":
+                tried[vid] = tried.get(vid, 0) + 1
+                res["none"] += 1
+            elif status == "limited":
+                res["limited"] = True
+                res["left"] = len(todo) - i
+                break
             continue
+        tried.pop(vid, None)
         _save(os.path.join(QUEUE_DIR, vid + ".json"), {
             "id": vid, "channel": meta.get("channel", ""), "title": meta.get("title", ""),
             "url": meta.get("url") or "https://www.youtube.com/watch?v=" + vid,
@@ -114,16 +152,50 @@ def queue_transcript_upgrades(fetch_youtube):
             "transcript": transcript, "transcript_lang": lang,
             "queued_at": now_kst().isoformat(), "upgrade": True,
         })
-        added += 1
-    save_json(tried_path, tried)
-    return added
+        res["added"] += 1
+    save_json(TRIED_PATH, tried)
+    return res
+
+
+def run_subs(args):
+    """'자막 다시 받기': 설명 기반 요약 전부 자막을 다시 받아 보고, 받은 것은 자막 기준으로 다시 요약한다."""
+    import fetch_youtube
+    import summarize_local
+    import build
+    total = len(description_videos())
+    print("자막 다시 받는 중… (설명 기반 요약 %d개)" % total, flush=True)
+    res = queue_transcript_upgrades(fetch_youtube, force=True)
+    summ = {"done": 0}
+    if res["added"]:
+        print("자막으로 다시 요약 중…", flush=True)
+        summ = summarize_local.run()
+    build.main()
+    rec = load_json(LAST_PATH, {}) or {}
+    rec["subs_retry"] = {"ran_at": now_kst().isoformat(timespec="seconds"), "total": total,
+                         "upgraded": res["added"], "summarized": summ.get("done", 0),
+                         "no_subs": res["none"], "limited": res["limited"], "left": res["left"],
+                         "cookies": fetch_youtube.cookie_browser() if fetch_youtube.find_ytdlp() else ""}
+    save_json(LAST_PATH, rec)
+    build.main()  # 결과 반영
+    if not fetch_youtube.find_ytdlp():
+        msg = "자막 도구(yt-dlp)가 없어요 — 터미널에서 brew install yt-dlp"
+    elif not total:
+        msg = "설명 기반 요약이 없어요"
+    else:
+        msg = "자막 다시 받기 완료 · 자막으로 다시 요약 %d개" % res["added"]
+        if res["none"]:
+            msg += " · 자막 없는 영상 %d개" % res["none"]
+        if res["limited"]:
+            msg += " · 유튜브 요청 제한(429)으로 %d개 남음 — 잠시 뒤 다시 눌러 주세요" % res["left"]
+    print(msg, flush=True)
+    return 0
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--source", default="manual", choices=["manual", "app", "schedule"])
-    ap.add_argument("--target", default="youtube", choices=["youtube", "retry", "rebuild"],
-                    help="youtube: 새 영상 확인·요약·페이지 갱신(기본) / retry: 실패한 채널만 다시 수집 / rebuild: 페이지·DB만 다시 만들기")
+    ap.add_argument("--target", default="youtube", choices=["youtube", "retry", "rebuild", "subs"],
+                    help="youtube: 새 영상 확인·요약·페이지 갱신(기본) / retry: 실패한 채널만 다시 수집 / rebuild: 페이지·DB만 다시 만들기 / subs: 설명 기반 요약의 자막 다시 받기")
     args = ap.parse_args()
     ensure_dirs()
 
@@ -150,6 +222,8 @@ def main():
             build.main()
             print("완료 · 페이지와 데이터 표를 다시 만들었어요", flush=True)
             return 0
+        if args.target == "subs":
+            return run_subs(args)
         return run(args, now)
     finally:
         clear_running()
@@ -174,7 +248,7 @@ def run(args, now):
         print("블로그 확인 실패: %s" % exc, flush=True)
     status_now = load_json(os.path.join(DATA_DIR, "fetch_status.json"), {}) or {}
     fetch = dict(fetch, channels=status_now.get("channels", fetch.get("channels", [])))
-    upgrades = queue_transcript_upgrades(fetch_youtube)
+    upgrades = queue_transcript_upgrades(fetch_youtube)["added"]
     print("요약 중…", flush=True)
     summ = summarize_local.run()
     build.main()

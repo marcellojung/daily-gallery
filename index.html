@@ -126,6 +126,9 @@
   .upd-btn.other { background: var(--panel); color: var(--muted); border-color: var(--line); }
   .upd-btn.other .spin { border-color: var(--line); border-top-color: var(--muted); }
   .warn.fail ul { margin: 6px 0 4px; padding-left: 18px; }
+  .warn.subs { background: var(--panel); color: var(--ink); border: 1px solid var(--line); }
+  .warn.subs .fail-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-weight: 600; }
+  .warn.subs .fail-note { font-size: 12px; color: var(--muted); margin-top: 4px; }
   .warn.fail .fail-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-weight: 600; }
   .warn.fail .fail-note { font-size: 12px; opacity: .85; }
   .warn.fail .upd-btn { background: var(--warn); border-color: var(--warn); }
@@ -427,7 +430,7 @@
   };
   function runMsg(cfg) {
     if (!runState.busy) return cfg.hint;
-    var who = runState.automatic ? "자동 업데이트 중" : runState.target === "rebuild" ? "다시 읽는 중" : runState.target === "retry" ? "실패한 것 다시 수집 중" : "새 영상 확인·요약 중";
+    var who = runState.automatic ? "자동 업데이트 중" : runState.target === "rebuild" ? "다시 읽는 중" : runState.target === "retry" ? "실패한 것 다시 수집 중" : runState.target === "subs" ? "자막 다시 받는 중" : "새 영상 확인·요약 중";
     return who + (runState.text ? " · " + runState.text : "") + " — 끝나면 페이지가 새로고침돼요.";
   }
   function updateBar(tab) {
@@ -443,6 +446,13 @@
     return '<button class="upd-btn retry-btn' + cls + '" data-update="retry"' + (runState.busy ? " disabled" : "") +
       '><span class="ico">↻</span><span class="spin"></span><span>' + (runState.busy && runState.target === "retry" ? "다시 수집 중…" : "실패한 것 다시 수집") + "</span></button>";
   }
+  // '자막 다시 받기': 설명 기반 요약의 자막을 다시 받아 자막 기준으로 다시 요약 (앱에서만)
+  function subsButton() {
+    if (!native) return "";
+    var cls = runState.busy ? (runState.target === "subs" ? " running" : " running other") : "";
+    return '<button class="upd-btn subs-btn' + cls + '" data-update="subs"' + (runState.busy ? " disabled" : "") +
+      '><span class="ico">↻</span><span class="spin"></span><span>' + (runState.busy && runState.target === "subs" ? "자막 받는 중…" : "자막 다시 받기") + "</span></button>";
+  }
   function friendlyError(e) {
     e = String(e || "");
     if (/resolve host|nodename nor servname|Failed to resolve|Network is unreachable|curl 실패\(6\)|curl 실패\(7\)/i.test(e)) return "인터넷에 연결되지 않았어요 (맥이 막 깨어났거나 네트워크 끊김)";
@@ -456,6 +466,7 @@
     var el = document.getElementById("upd");
     if (el) el.outerHTML = updateBar(el.getAttribute("data-tab"));
     document.querySelectorAll(".retry-btn").forEach(function (b) { b.outerHTML = retryButton(); });
+    document.querySelectorAll(".subs-btn").forEach(function (b) { b.outerHTML = subsButton(); });
   }
   window.onUpdateState = function (s) { if (s) runState = s; paintUpdate(); };
   document.addEventListener("click", function (e) {
@@ -596,7 +607,20 @@
         [badCh.length ? "채널 " + badCh.length + "개 수집 실패" : "", badSum.length ? "요약 " + badSum.length + "개 실패" : ""].filter(Boolean).join(", ") +
         "</span>" + retryButton() + '</div><ul>' + lines.join("") + '</ul><div class="fail-note">자동 업데이트는 실패하면 30분 간격으로 3번까지 다시 시도해요. 다시 성공하면 실패했던 동안 올라온 영상도 따라잡아요(최대 7일).</div></div>';
     }
-    if (s && s.yt_dlp === false) warn += '<div class="warn">자막 도구(yt-dlp)가 없어 영상 설명만으로 요약하고 있어요. 터미널에서 <code>brew install yt-dlp deno</code> 하면 자막(실제 말한 내용) 기반으로 요약하고, 이미 만든 최근 3일 요약도 자동으로 다시 만들어요.</div>';
+    if (s && s.yt_dlp === false) warn += '<div class="warn">자막 도구(yt-dlp)가 없어 영상 설명만으로 요약하고 있어요. 터미널에서 <code>brew install yt-dlp deno</code> 하면 자막(실제 말한 내용) 기반으로 요약하고, 이미 만든 최근 7일 요약도 자동으로 다시 만들어요.</div>';
+    var descN = G.videos.filter(function (v) { return v.kind !== "blog" && v.source === "description" && v.status !== "pending"; }).length;
+    if (descN && !(s && s.yt_dlp === false)) {
+      var SR = L && L.subs_retry, srTxt = "";
+      if (SR && SR.ran_at) {
+        srTxt = "지난 시도(" + esc(SR.ran_at.slice(5, 16).replace("T", " ")) + "): 자막으로 다시 요약 " + (SR.upgraded || 0) + "개" +
+          (SR.no_subs ? " · 자막 없는 영상 " + SR.no_subs + "개" : "") +
+          (SR.limited ? " · 유튜브 요청 제한(429)으로 " + (SR.left || 0) + "개 못 봄" : "") +
+          (SR.cookies ? " · 로그인 정보: " + esc(SR.cookies) : "");
+      }
+      warn += '<div class="warn subs"><div class="fail-head"><span>설명 기반 요약 ' + descN + '개 — 유튜브가 자막 요청을 막아서(429) 영상 설명만으로 요약한 것들이에요.</span>' + subsButton() + "</div>" +
+        '<div class="fail-note">' + (native ? "'자막 다시 받기'를 누르면 자막을 다시 받아 보고, 받은 영상은 자막 기준으로 다시 요약해요. 막히면 잠시 뒤 다시 누르면 돼요. " : "") +
+        "업데이트할 때도 최근 7일 안의 영상은 자동으로 다시 시도해요." + (srTxt ? "<br>" + srTxt : "") + "</div></div>";
+    }
     var vids = G.videos.filter(matches), body = "", last = null;
     vids.forEach(function (v) {
       if (v.date !== last) { body += '<div class="day">' + esc(dayLabel(v.date)) + "</div>"; last = v.date; }

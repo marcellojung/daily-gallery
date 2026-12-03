@@ -204,8 +204,9 @@ final class GalleryModel: ObservableObject {
 
     /// target: "youtube" = 새 영상 확인 → 요약 → 페이지 갱신 / "retry" = 실패한 채널만 다시 수집 + 남은 요약
     ///         "rebuild" = 저장된 파일로 페이지·DB만 다시 만들기
+    ///         "subs" = 설명 기반 요약의 자막 다시 받기 → 받은 것은 자막 기준으로 다시 요약
     func runUpdate(target: String = "youtube") {
-        guard let root = root, !busy, ["youtube", "retry", "rebuild"].contains(target) else { return }
+        guard let root = root, !busy, ["youtube", "retry", "rebuild", "subs"].contains(target) else { return }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
         p.arguments = [root.appendingPathComponent("scripts/update.py").path, "--source", "app", "--target", target]
@@ -254,13 +255,13 @@ final class GalleryModel: ObservableObject {
             }
         }
         do {
-            let stamp = "\n===== \(Date()) \(target == "rebuild" ? "다시 읽기" : target == "retry" ? "실패한 것 다시 수집" : "지금 업데이트") =====\n"
+            let stamp = "\n===== \(Date()) \(target == "rebuild" ? "다시 읽기" : target == "retry" ? "실패한 것 다시 수집" : target == "subs" ? "자막 다시 받기" : "지금 업데이트") =====\n"
             logHandle?.write(Data(stamp.utf8))
             try p.run()
             process = p
             isRunning = true
             runningTarget = target
-            statusText = target == "rebuild" ? "저장된 파일 다시 읽는 중…" : target == "retry" ? "실패한 채널 다시 수집 시작…" : "업데이트 시작…"
+            statusText = target == "rebuild" ? "저장된 파일 다시 읽는 중…" : target == "retry" ? "실패한 채널 다시 수집 시작…" : target == "subs" ? "자막 다시 받는 중…" : "업데이트 시작…"
         } catch {
             statusText = "실행하지 못했어요: \(error.localizedDescription)"
             logHandle?.closeFile()

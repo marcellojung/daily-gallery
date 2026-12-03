@@ -21,7 +21,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import (CHANNELS_MD, DATA_DIR, KST, QUEUE_DIR, VIDEO_ID_RE, ensure_dirs,  # noqa: E402
+from common import (CHANNELS_MD, DATA_DIR, KST, QUEUE_DIR, ROOT, VIDEO_ID_RE, ensure_dirs,  # noqa: E402
                     load_json, now_kst, parse_channels, save_json, summary_exists)
 
 NS = {"a": "http://www.w3.org/2005/Atom",
@@ -140,6 +140,82 @@ RETRY_WAIT_SEC = 45      # 429(요청 너무 많음)를 받으면 기다릴 시�
 _last_sub_request = [0.0]
 _rate_limited = [False]  # 이번 실행에서 재시도해도 429면 남은 영상은 자막을 건너뛴다(다음 업데이트에서 다시 시도)
 
+# fetch_transcript가 마지막으로 끝난 이유. 다시 시도 횟수는 "none"(자막이 정말 없음)일 때만 센다.
+#   ok: 받음 / none: 자막 없음 / limited: 429로 못 받음(또는 이번 실행은 429라 건너뜀) / error: 네트워크 등 다른 문제
+last_status = ["ok"]
+
+# ---------- 브라우저 로그인 정보(쿠키) ----------
+# 로그인한 브라우저의 유튜브 쿠키로 자막을 요청하면 429(요청 제한)를 덜 받는다.
+# settings.json의 "youtube_cookies_browser":
+#   "auto"   — Safari(읽을 수 있을 때) → Chrome → Whale → Brave → Edge → Firefox 순으로 있는 것을 쓴다
+#   "off"    — 쓰지 않음
+#   "chrome", "safari", "whale", "chrome:Profile 1" … — 그 브라우저(·프로필)를 쓴다 (yt-dlp --cookies-from-browser 값)
+SETTINGS_PATH = os.path.join(ROOT, "settings.json")
+COOKIE_STATE_PATH = os.path.join(DATA_DIR, "yt_cookies_state.json")  # 쿠키 읽기가 실패한 브라우저는 하루 쉬었다 다시 시도
+COOKIE_COOLDOWN_HOURS = 24
+_cookie_browser = [None]   # None = 아직 안 정함, "" = 안 씀
+_cookie_failed = [False]   # 이번 실행에서 쿠키 읽기가 실패하면 남은 요청은 쿠키 없이
+
+
+def _home():
+    return os.path.expanduser("~")
+
+
+def _detect_browser():
+    home = _home()
+    safari = os.path.join(home, "Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies")
+    try:  # Safari 쿠키는 '전체 디스크 접근' 권한이 있어야 읽힌다. 열어 봐서 되면 쓴다(키체인 창이 뜨지 않음).
+        with open(safari, "rb") as f:
+            f.read(4)
+        return "safari"
+    except OSError:
+        pass
+    app = os.path.join(home, "Library/Application Support")
+    for name, rel in (("chrome", "Google/Chrome"), ("whale", "Naver/Whale"), ("brave", "BraveSoftware/Brave-Browser"),
+                      ("edge", "Microsoft Edge"), ("firefox", "Firefox/Profiles")):
+        if os.path.isdir(os.path.join(app, rel)):
+            return name
+    return ""
+
+
+def cookie_browser():
+    """자막 요청에 쓸 브라우저 이름(yt-dlp --cookies-from-browser 값). 안 쓰면 ""."""
+    if _cookie_failed[0]:
+        return ""
+    if _cookie_browser[0] is None:
+        setting = str(load_json(SETTINGS_PATH, {}).get("youtube_cookies_browser", "auto") or "off").strip()
+        choice = "" if setting.lower() in ("off", "none", "no", "false", "") else (
+            _detect_browser() if setting.lower() == "auto" else setting)
+        state = load_json(COOKIE_STATE_PATH, {}) or {}
+        if choice and state.get("browser") == choice and state.get("failed_at"):
+            try:
+                if now_kst() - datetime.fromisoformat(state["failed_at"]) < timedelta(hours=COOKIE_COOLDOWN_HOURS):
+                    log("브라우저 로그인 정보(%s): 지난번에 읽지 못해 %d시간 동안 쓰지 않아요 — %s"
+                        % (choice, COOKIE_COOLDOWN_HOURS, state.get("error", "")[:120]))
+                    choice = ""
+            except ValueError:
+                pass
+        _cookie_browser[0] = choice
+        if choice:
+            log("자막 요청에 브라우저 로그인 정보 사용: %s" % choice)
+    return _cookie_browser[0]
+
+
+def _cookie_error(err):
+    e = err.lower()
+    return any(k in e for k in ("cookie", "keyring", "keychain", "safe storage", "operation not permitted",
+                                "could not find", "unsupported browser", "failed to decrypt", "sqlite"))
+
+
+def _give_up_cookies(browser, err):
+    _cookie_failed[0] = True
+    log("브라우저 로그인 정보(%s)를 읽지 못해 쿠키 없이 요청해요: %s" % (browser, err[:200]))
+    try:
+        save_json(COOKIE_STATE_PATH, {"browser": browser, "failed_at": now_kst().isoformat(timespec="seconds"),
+                                      "error": err[:300]})
+    except OSError:
+        pass
+
 
 def _sub_wait():
     gap = time.time() - _last_sub_request[0]
@@ -149,21 +225,42 @@ def _sub_wait():
 
 
 def _run_subs(ytdlp, video_id, langs, tmp):
-    _sub_wait()
-    r = subprocess.run([ytdlp, "--skip-download", "--write-subs", "--write-auto-subs",
-                        "--sub-langs", langs, "--sub-format", "vtt",
-                        "--sleep-subtitles", "2", "--retries", "2",
-                        "-q", "-o", os.path.join(tmp, "%(id)s.%(ext)s"),
-                        "https://www.youtube.com/watch?v=" + video_id],
-                       capture_output=True, timeout=180)
-    err = (r.stderr or b"").decode("utf-8", "ignore").strip().splitlines()
-    return glob.glob(os.path.join(tmp, "*.vtt")), (err[-1] if err else "")
+    browser = cookie_browser()
+    while True:
+        _sub_wait()
+        cmd = [ytdlp, "--skip-download", "--write-subs", "--write-auto-subs",
+               "--sub-langs", langs, "--sub-format", "vtt",
+               "--sleep-subtitles", "2", "--retries", "2",
+               "-q", "-o", os.path.join(tmp, "%(id)s.%(ext)s")]
+        if browser:
+            cmd += ["--cookies-from-browser", browser]
+        cmd.append("https://www.youtube.com/watch?v=" + video_id)
+        try:
+            # 쿠키를 쓸 때는 키체인 확인 창 등에서 멈출 수 있으니 짧게 끊는다
+            r = subprocess.run(cmd, capture_output=True, timeout=90 if browser else 180)
+        except subprocess.TimeoutExpired:
+            if browser:
+                _give_up_cookies(browser, "시간 초과 (키체인 접근 허용 창이 떠 있었을 수 있어요)")
+                browser = ""
+                continue
+            raise
+        lines = (r.stderr or b"").decode("utf-8", "ignore").strip().splitlines()
+        err = lines[-1] if lines else ""
+        files = glob.glob(os.path.join(tmp, "*.vtt"))
+        if browser and not files and r.returncode != 0 and _cookie_error(" ".join(lines[-5:])):
+            _give_up_cookies(browser, err)
+            browser = ""
+            continue
+        return files, err
 
 
 def fetch_transcript(ytdlp, video_id):
+    """(자막 텍스트, 언어)를 돌려준다. 끝난 이유는 last_status[0]에 남는다."""
+    last_status[0] = "error"
     if not ytdlp:
         return "", ""
     if _rate_limited[0]:
+        last_status[0] = "limited"
         log("자막 건너뜀 %s: 유튜브 요청 제한(429) 중 — 다음 업데이트에서 다시 시도" % video_id)
         return "", ""
     tmp = tempfile.mkdtemp(prefix="dg-sub-")
@@ -182,11 +279,18 @@ def fetch_transcript(ytdlp, video_id):
                 break
         files = sorted(files, key=lambda p: (".ko" not in p, "orig" in p, p))
         if not files:
+            if "429" in last_err:
+                last_status[0] = "limited"
+            elif not last_err or "no subtitles" in last_err.lower() or "there are no" in last_err.lower():
+                last_status[0] = "none"
+            else:
+                last_status[0] = "error"
             log("자막 없음 %s: %s" % (video_id, (last_err or "자막 파일이 없어요")[:200]))
             return "", ""
         with open(files[0], encoding="utf-8", errors="ignore") as f:
             text = vtt_to_text(f.read())
         lang = os.path.basename(files[0]).split(".")[-2]
+        last_status[0] = "ok" if text.strip() else "none"
         return text[:MAX_TRANSCRIPT], lang
     except (subprocess.SubprocessError, OSError) as exc:
         log("자막 가져오기 실패 %s: %s" % (video_id, exc))

@@ -35,7 +35,9 @@
 | 08:00 · 16:30 | 맥 launchd (`local.dailygallery.update`, 앱이 등록) | `scripts/update.py`: 최근 24시간 새 영상 수집 → Claude Code(`claude -p`)로 요약 → 페이지 갱신. 잠자기·전원 꺼짐으로 놓치면 30분 간격 확인에서 따라잡음 |
 | 07:52 · 19:52 | Claude 예약 작업 '데일리 갤러리 인포그래픽 보관' | 그날 인포그래픽을 `infographics/날짜.html`로 저장. 맥에 Claude Code가 없어 남은 요약 대기분이 있으면 대신 요약 |
 
-자막: `brew install yt-dlp deno`를 설치하면 영상에서 실제로 말한 내용(자막)으로 요약합니다. 설명만으로 만든 최근 3일 요약도 업데이트 때 자막 기반으로 다시 만듭니다(한 번에 6개씩).
+자막: `brew install yt-dlp deno`를 설치하면 영상에서 실제로 말한 내용(자막)으로 요약합니다. 설명만으로 만든 최근 7일 요약도 업데이트 때 자막 기반으로 다시 만듭니다(한 번에 6개씩). 유튜브 요약 탭의 '자막 다시 받기' 버튼으로 설명 기반 요약 전부를 바로 다시 시도할 수도 있어요.
+
+자막 요청에는 브라우저의 유튜브 로그인 정보를 써서 요청 제한(429)을 줄입니다. `settings.json`의 `youtube_cookies_browser`로 정해요: `auto`(기본), `off`, 또는 `chrome`·`safari`·`whale` 등. Chrome 계열은 처음에 키체인 접근을 묻는 창이 뜰 수 있어요('항상 허용'). Safari는 앱(또는 python3)에 '전체 디스크 접근' 권한이 있어야 읽혀요.
 
 요약은 맥의 Claude Code로 합니다(Pro/Max 구독 로그인). 설치 후 터미널에서 `claude`를 한 번 실행해 로그인하세요. Claude Code가 없으면 영상은 '요약 대기'로 남고 Claude 예약 작업이 처리합니다.
 
