@@ -147,58 +147,100 @@ last_status = ["ok"]
 # ---------- 브라우저 로그인 정보(쿠키) ----------
 # 로그인한 브라우저의 유튜브 쿠키로 자막을 요청하면 429(요청 제한)를 덜 받는다.
 # settings.json의 "youtube_cookies_browser":
-#   "auto"   — Safari(읽을 수 있을 때) → Chrome → Whale → Brave → Edge → Firefox 순으로 있는 것을 쓴다
+#   "auto"   — 쿠키 파일이 실제로 있는 브라우저를 Safari(읽을 수 있을 때) → Chrome → Whale → Brave → Edge → Vivaldi → Firefox
+#              순으로 쓰고, 읽기에 실패하면 다음 브라우저로 넘어간다
 #   "off"    — 쓰지 않음
 #   "chrome", "safari", "whale", "chrome:Profile 1" … — 그 브라우저(·프로필)를 쓴다 (yt-dlp --cookies-from-browser 값)
 SETTINGS_PATH = os.path.join(ROOT, "settings.json")
 COOKIE_STATE_PATH = os.path.join(DATA_DIR, "yt_cookies_state.json")  # 쿠키 읽기가 실패한 브라우저는 하루 쉬었다 다시 시도
 COOKIE_COOLDOWN_HOURS = 24
-_cookie_browser = [None]   # None = 아직 안 정함, "" = 안 씀
-_cookie_failed = [False]   # 이번 실행에서 쿠키 읽기가 실패하면 남은 요청은 쿠키 없이
 
 
 def _home():
     return os.path.expanduser("~")
 
 
-def _detect_browser():
+def _has_file(base, names, depth=3):
+    """base 아래(깊이 depth까지)에 names 중 하나라는 이름의 파일이 있는지."""
+    if not os.path.isdir(base):
+        return False
+    base_depth = base.rstrip(os.sep).count(os.sep)
+    for cur, dirs, files in os.walk(base):
+        if any(n in files for n in names):
+            return True
+        if cur.count(os.sep) - base_depth >= depth:
+            dirs[:] = []
+        else:  # 캐시 폴더는 크고 쿠키와 상관없으니 건너뛴다
+            dirs[:] = [d for d in dirs if d not in ("Cache", "Code Cache", "GPUCache", "Service Worker", "IndexedDB")]
+    return False
+
+
+def _detect_browsers():
+    """쿠키 파일이 실제로 있는 브라우저들 (yt-dlp --cookies-from-browser 이름). 앞쪽이 우선."""
     home = _home()
+    found = []
     safari = os.path.join(home, "Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies")
     try:  # Safari 쿠키는 '전체 디스크 접근' 권한이 있어야 읽힌다. 열어 봐서 되면 쓴다(키체인 창이 뜨지 않음).
         with open(safari, "rb") as f:
             f.read(4)
-        return "safari"
+        found.append("safari")
     except OSError:
         pass
     app = os.path.join(home, "Library/Application Support")
-    for name, rel in (("chrome", "Google/Chrome"), ("whale", "Naver/Whale"), ("brave", "BraveSoftware/Brave-Browser"),
-                      ("edge", "Microsoft Edge"), ("firefox", "Firefox/Profiles")):
-        if os.path.isdir(os.path.join(app, rel)):
-            return name
-    return ""
+    for name, rel, files in (("chrome", "Google/Chrome", ("Cookies",)), ("whale", "Naver/Whale", ("Cookies",)),
+                             ("brave", "BraveSoftware/Brave-Browser", ("Cookies",)), ("edge", "Microsoft Edge", ("Cookies",)),
+                             ("vivaldi", "Vivaldi", ("Cookies",)), ("firefox", "Firefox/Profiles", ("cookies.sqlite",))):
+        # 폴더만 있고 쿠키 파일이 없으면(설치만 하고 안 쓴 브라우저) 건너뛴다
+        if _has_file(os.path.join(app, rel), files):
+            found.append(name)
+    return found
+
+
+def _cookie_state():
+    st = load_json(COOKIE_STATE_PATH, {}) or {}
+    if "browser" in st:  # 예전 형식 {"browser", "failed_at", "error"}
+        st = {"failed": {st["browser"]: {"failed_at": st.get("failed_at", ""), "error": st.get("error", "")}}}
+    st.setdefault("failed", {})
+    return st
+
+
+def _cooling(browser, st):
+    rec = st["failed"].get(browser)
+    if not rec:
+        return False
+    try:
+        return now_kst() - datetime.fromisoformat(rec["failed_at"]) < timedelta(hours=COOKIE_COOLDOWN_HOURS)
+    except (KeyError, ValueError):
+        return False
+
+
+_cookie_candidates = [None]  # 이번 실행에서 차례로 써 볼 브라우저 목록
 
 
 def cookie_browser():
     """자막 요청에 쓸 브라우저 이름(yt-dlp --cookies-from-browser 값). 안 쓰면 ""."""
-    if _cookie_failed[0]:
-        return ""
-    if _cookie_browser[0] is None:
+    if _cookie_candidates[0] is None:
         setting = str(load_json(SETTINGS_PATH, {}).get("youtube_cookies_browser", "auto") or "off").strip()
-        choice = "" if setting.lower() in ("off", "none", "no", "false", "") else (
-            _detect_browser() if setting.lower() == "auto" else setting)
-        state = load_json(COOKIE_STATE_PATH, {}) or {}
-        if choice and state.get("browser") == choice and state.get("failed_at"):
-            try:
-                if now_kst() - datetime.fromisoformat(state["failed_at"]) < timedelta(hours=COOKIE_COOLDOWN_HOURS):
-                    log("브라우저 로그인 정보(%s): 지난번에 읽지 못해 %d시간 동안 쓰지 않아요 — %s"
-                        % (choice, COOKIE_COOLDOWN_HOURS, state.get("error", "")[:120]))
-                    choice = ""
-            except ValueError:
-                pass
-        _cookie_browser[0] = choice
-        if choice:
-            log("자막 요청에 브라우저 로그인 정보 사용: %s" % choice)
-    return _cookie_browser[0]
+        if setting.lower() in ("off", "none", "no", "false", ""):
+            cands = []
+        elif setting.lower() == "auto":
+            cands = _detect_browsers()
+            if not cands:
+                log("브라우저 로그인 정보: 쿠키를 읽을 수 있는 브라우저를 찾지 못했어요 (settings.json에서 직접 지정할 수 있어요)")
+        else:
+            cands = [setting]
+        st = _cookie_state()
+        keep = []
+        for b in cands:
+            if _cooling(b, st):
+                log("브라우저 로그인 정보(%s): 지난번에 읽지 못해 %d시간 동안 쓰지 않아요 — %s"
+                    % (b, COOKIE_COOLDOWN_HOURS, st["failed"][b].get("error", "")[:120]))
+            else:
+                keep.append(b)
+        _cookie_candidates[0] = keep
+        if keep:
+            log("자막 요청에 브라우저 로그인 정보 사용: %s" % keep[0])
+    return _cookie_candidates[0][0] if _cookie_candidates[0] else ""
 
 
 def _cookie_error(err):
@@ -208,12 +250,31 @@ def _cookie_error(err):
 
 
 def _give_up_cookies(browser, err):
-    _cookie_failed[0] = True
-    log("브라우저 로그인 정보(%s)를 읽지 못해 쿠키 없이 요청해요: %s" % (browser, err[:200]))
+    """이 브라우저는 이번 실행에서 빼고 24시간 쉰다. 다음 후보가 있으면 그것으로 넘어간다."""
+    log("브라우저 로그인 정보(%s)를 읽지 못했어요: %s" % (browser, err[:200]))
+    cands = _cookie_candidates[0] or []
+    if browser in cands:
+        cands.remove(browser)
+    log("→ 다음 브라우저로 시도: %s" % cands[0] if cands else "→ 쿠키 없이 요청해요")
     try:
-        save_json(COOKIE_STATE_PATH, {"browser": browser, "failed_at": now_kst().isoformat(timespec="seconds"),
-                                      "error": err[:300]})
+        st = _cookie_state()
+        st["failed"][browser] = {"failed_at": now_kst().isoformat(timespec="seconds"), "error": err[:300]}
+        save_json(COOKIE_STATE_PATH, st)
     except OSError:
+        pass
+
+
+_version_logged = [False]
+
+
+def _log_version(ytdlp):
+    if _version_logged[0]:
+        return
+    _version_logged[0] = True
+    try:
+        r = subprocess.run([ytdlp, "--version"], capture_output=True, timeout=30)
+        log("yt-dlp 버전 %s" % (r.stdout or b"").decode().strip())
+    except (subprocess.SubprocessError, OSError):
         pass
 
 
@@ -241,7 +302,7 @@ def _run_subs(ytdlp, video_id, langs, tmp):
         except subprocess.TimeoutExpired:
             if browser:
                 _give_up_cookies(browser, "시간 초과 (키체인 접근 허용 창이 떠 있었을 수 있어요)")
-                browser = ""
+                browser = cookie_browser()
                 continue
             raise
         lines = (r.stderr or b"").decode("utf-8", "ignore").strip().splitlines()
@@ -249,7 +310,7 @@ def _run_subs(ytdlp, video_id, langs, tmp):
         files = glob.glob(os.path.join(tmp, "*.vtt"))
         if browser and not files and r.returncode != 0 and _cookie_error(" ".join(lines[-5:])):
             _give_up_cookies(browser, err)
-            browser = ""
+            browser = cookie_browser()
             continue
         return files, err
 
@@ -263,6 +324,7 @@ def fetch_transcript(ytdlp, video_id):
         last_status[0] = "limited"
         log("자막 건너뜀 %s: 유튜브 요청 제한(429) 중 — 다음 업데이트에서 다시 시도" % video_id)
         return "", ""
+    _log_version(ytdlp)
     tmp = tempfile.mkdtemp(prefix="dg-sub-")
     try:
         files, last_err = [], ""

@@ -615,7 +615,7 @@
         srTxt = "지난 시도(" + esc(SR.ran_at.slice(5, 16).replace("T", " ")) + "): 자막으로 다시 요약 " + (SR.upgraded || 0) + "개" +
           (SR.no_subs ? " · 자막 없는 영상 " + SR.no_subs + "개" : "") +
           (SR.limited ? " · 유튜브 요청 제한(429)으로 " + (SR.left || 0) + "개 못 봄" : "") +
-          (SR.cookies ? " · 로그인 정보: " + esc(SR.cookies) : "");
+          (SR.cookies ? " · 브라우저 로그인 정보: " + esc(SR.cookies) : " · 브라우저 로그인 정보 못 씀(설정 → settings.json)");
       }
       warn += '<div class="warn subs"><div class="fail-head"><span>설명 기반 요약 ' + descN + '개 — 유튜브가 자막 요청을 막아서(429) 영상 설명만으로 요약한 것들이에요.</span>' + subsButton() + "</div>" +
         '<div class="fail-note">' + (native ? "'자막 다시 받기'를 누르면 자막을 다시 받아 보고, 받은 영상은 자막 기준으로 다시 요약해요. 막히면 잠시 뒤 다시 누르면 돼요. " : "") +

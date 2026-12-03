@@ -16,6 +16,7 @@
 - 자막 요청에 `yt-dlp --cookies-from-browser`를 사용해 429를 줄임. 설정은 `settings.json`의 `youtube_cookies_browser`
   (`auto` 기본: Safari를 읽을 수 있으면 Safari → Chrome → Whale → Brave → Edge → Firefox, `off`, 또는 `chrome`·`safari`·`chrome:Profile 1` 등).
 - 쿠키를 읽지 못하면(키체인 거부·권한 없음·시간 초과) 그 회차는 쿠키 없이 받고, 그 브라우저는 24시간 동안 쓰지 않음(`data/yt_cookies_state.json`).
+- `auto`가 쿠키 파일이 실제로 있는 브라우저만 고르도록 수정(설치만 된 Chrome을 골라 쿠키 없이 요청하던 문제). 한 브라우저를 못 읽으면 다음 후보로 넘어감. yt-dlp 버전을 `data/fetch.log`에 기록.
 
 ## 2026-11-30
 
