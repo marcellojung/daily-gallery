@@ -165,13 +165,21 @@ def _has_file(base, names, depth=3):
     if not os.path.isdir(base):
         return False
     base_depth = base.rstrip(os.sep).count(os.sep)
-    for cur, dirs, files in os.walk(base):
+    denied = []
+
+    def _err(exc):
+        if isinstance(exc, PermissionError):
+            denied.append(exc)
+    for cur, dirs, files in os.walk(base, onerror=_err):
         if any(n in files for n in names):
             return True
         if cur.count(os.sep) - base_depth >= depth:
             dirs[:] = []
         else:  # 캐시 폴더는 크고 쿠키와 상관없으니 건너뛴다
             dirs[:] = [d for d in dirs if d not in ("Cache", "Code Cache", "GPUCache", "Service Worker", "IndexedDB")]
+    if denied:
+        log("브라우저 폴더를 읽을 권한이 없어요: %s — 시스템 설정 → 개인정보 보호 및 보안 → 전체 디스크 접근에서 "
+            "'데일리 갤러리' 앱을 켜 주세요" % base)
     return False
 
 
