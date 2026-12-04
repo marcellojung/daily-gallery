@@ -19,7 +19,7 @@
 표: videos(영상), video_tags(종목·키워드), video_ideas(투자 아이디어), infographics(시황),
     daily_summary(날짜별 영상 수·본 수 뷰), notes(내가 직접 적은 투자 아이디어)
 
-내 아이디어는 DB에 저장되고, 바뀔 때마다 notes/ideas.md(사람이 읽는 백업, git에 들어감)와
+내 아이디어는 DB에 저장되고, 바뀔 때마다 notes/ideas.md(사람이 읽는 백업, git에는 안 들어감)와
 data/notes.js(페이지용)를 다시 쓴다.
 """
 import csv
@@ -233,7 +233,7 @@ def export_notes(con):
     with open(tmp, "w", encoding="utf-8") as f:
         f.write("window.NOTES = %s;\n" % payload)
     os.replace(tmp, NOTES_JS)
-    # 사람이 읽는 백업 (git에 들어감)
+    # 사람이 읽는 백업 (git에는 안 들어감, .gitignore)
     os.makedirs(os.path.dirname(NOTES_MD), exist_ok=True)
     if not notes and os.path.exists(NOTES_MD):
         with open(NOTES_MD, encoding="utf-8") as f:
