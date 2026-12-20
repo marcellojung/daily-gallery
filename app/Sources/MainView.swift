@@ -10,7 +10,8 @@ struct MainView: View {
                 GalleryWebView(root: root, reloadToken: model.reloadToken,
                                busy: model.busy, runningTarget: model.runningTarget,
                                automatic: model.backgroundRunning, statusText: model.statusText,
-                               onUpdate: { model.runUpdate(target: $0) })
+                               onUpdate: { model.runUpdate(target: $0) },
+                               onSchedule: { model.applyScheduleSettings() })
             } else {
                 VStack(spacing: 12) {
                     Text("갤러리 폴더를 찾지 못했어요").font(.title3).bold()
@@ -44,7 +45,7 @@ struct MainView: View {
                 Menu {
                     Toggle("매일 \(GalleryModel.scheduleLabelText) 자동 업데이트", isOn: Binding(
                         get: { model.scheduleOn },
-                        set: { model.setSchedule($0) }))
+                        set: { model.setAutoUpdate($0) }))
                     Divider()
                     Button("채널 목록 편집 (channels.md)") { model.openChannels() }
                     Button("갤러리 폴더 열기") { model.openFolder() }

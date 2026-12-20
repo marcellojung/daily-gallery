@@ -214,6 +214,7 @@
 </style>
 <link rel="stylesheet" href="leave/leave.css">
 <link rel="stylesheet" href="invest/invest.css">
+<link rel="stylesheet" href="admin/admin.css">
 </head>
 <body>
 <header>
@@ -225,6 +226,7 @@
       <a href="#db" data-tab="db">데이터 표</a>
       <a href="#ideas" data-tab="ideas">내 아이디어</a>
       <a href="#leave" data-tab="leave">플래너</a>
+      <a href="#admin" data-tab="admin">관리</a>
     </nav>
     <div class="status" id="status"></div>
   </div>
@@ -232,6 +234,7 @@
 <main id="main"></main>
 <button class="fab" id="fab" data-note-add title="지금 보고 있는 것에 대한 아이디어를 바로 적어 두기">＋ 아이디어</button>
 
+<script src="data/settings.js"></script>
 <script src="data/gallery-data.js"></script>
 <script src="data/watched.js"></script>
 <script src="data/liked.js"></script>
@@ -240,6 +243,7 @@
 <script src="leave/leave.js"></script>
 <script src="data/market-data.js"></script>
 <script src="invest/invest.js"></script>
+<script src="admin/admin.js"></script>
 <script>
 (function () {
   var G = window.GALLERY || { infographics: [], videos: [], fetch_status: null, built_at: "" };
@@ -904,11 +908,23 @@
     iq.oninput = function () { state.ideaQ = iq.value; var pos = iq.selectionStart; renderIdeas(); var n = document.getElementById("iq"); n.focus(); n.setSelectionRange(pos, pos); };
   }
 
+  // 관리 탭 설정(data/settings.js): 보이는 탭, 첫 화면
+  function startTab() {
+    var c = window.SETTINGS || {}, t = c.start_tab || "invest";
+    return c.tabs && c.tabs[t] === false ? "invest" : t;
+  }
+  window.applyGallerySettings = function (c) {
+    if (c) window.SETTINGS = Object.assign(window.SETTINGS || {}, { tabs: c.tabs, start_tab: c.start_tab, market_period_sec: c.market_period_sec, market_background: c.market_background });
+    var tabs = (window.SETTINGS && window.SETTINGS.tabs) || {};
+    document.querySelectorAll("nav a[data-tab]").forEach(function (a) { var k = a.getAttribute("data-tab"); a.hidden = k !== "admin" && tabs[k] === false; });
+  };
+  window.applyGallerySettings();
+
   function route(keepScroll) {
-    var h = location.hash.replace(/^#/, ""), tab = h.split("/")[0] || "invest", y = window.scrollY;
+    var h = location.hash.replace(/^#/, ""), tab = h.split("/")[0] || startTab(), y = window.scrollY;
     document.querySelectorAll("nav a").forEach(function (a) { a.classList.toggle("on", a.getAttribute("data-tab") === tab); });
     var parts = h.split("/");
-    if (!h) history.replaceState(null, "", "#invest");
+    if (!h) history.replaceState(null, "", "#" + tab);
     // info → invest: 시황 인포그래픽은 투자 탭 '종합' 안으로 옮겼다 (#info/날짜 → #invest/all/날짜)
     if (tab === "info") { parts = ["invest", "all", parts[1] || ""]; tab = "invest"; history.replaceState(null, "", "#invest/all" + (parts[2] ? "/" + parts[2] : "")); }
     document.body.classList.toggle("iv-on", tab === "invest");
@@ -920,10 +936,11 @@
     } else if (tab === "db") renderTable();
     else if (tab === "leave") { if (window.renderLeave) window.renderLeave(parts[1]); }
     else if (tab === "invest") { if (window.renderInvest) window.renderInvest(parts[1], parts[2]); }
+    else if (tab === "admin") { if (window.renderAdmin) window.renderAdmin(); }
     else if (tab === "ideas") { if (keepScroll === true) renderIdeas(); else renderIdeas(parts[1] ? parts[1] : null, parts[1] ? decodeURIComponent(parts.slice(2).join("/")) : null); }
     else if (window.renderInvest) { document.body.classList.add("iv-on"); window.renderInvest(); }
     var fab = document.getElementById("fab");
-    if (fab) fab.hidden = tab === "ideas" || tab === "leave" || tab === "invest";
+    if (fab) fab.hidden = tab === "ideas" || tab === "leave" || tab === "invest" || tab === "admin";
     if (tab === "yt" && state.focus && keepScroll !== true) {
       var card = document.getElementById("v-" + state.focus);
       if (card) { card.scrollIntoView({ block: "center" }); return; }

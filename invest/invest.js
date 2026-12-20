@@ -12,7 +12,12 @@
   var SUBS = [["all", "종합", "1"], ["kr", "국내주식", "2"], ["us", "해외주식", "3"], ["fx", "채권·원자재", "4"], ["cr", "가상자산", "5"]];
   var MKS = ["kr", "us", "fx", "cr"], MKLABEL = { kr: "국내", us: "해외", fx: "채권·원자재·환율", cr: "가상자산" };
   var infoDate = "";
-  var PERIOD = 60 * 1000;  // 1분마다 (한투 초당 20건 제한 안에서 한 번에 70~80건)
+  // 갱신 주기: 관리 탭 설정(data/settings.js · market_period_sec), 없으면 60초
+  function periodMs() {
+    var c = window.SETTINGS || {}, s = c.market_period_sec || (M && M.settings && M.settings.period_sec) || 60;
+    return Math.max(30, s) * 1000;
+  }
+  function background() { var c = window.SETTINGS || {}; return c.market_background != null ? !!c.market_background : !!(M && M.settings && M.settings.background); }
   var UP = "#ff8fa3", DN = "#8f7aa8", FL = "#9c8fa6";  // 인포그래픽과 같은 로즈(상승)·더스크(하락)
   var M = null, NAME = {}, MUL = {}, FXSET = {};
   var cur = "all", loading = false, lastTry = 0, lastErr = "", reqN = 0, pend = {};
@@ -653,7 +658,7 @@
   function light(label, sym) { var q = Q(sym), st = (q && q.st) || "closed"; return '<span class="light ' + st + '"><i></i>' + esc(label) + " <b>" + lightText(st) + "</b></span>"; }
   function statusHtml() {
     var errs = M && M.errors ? Object.keys(M.errors) : [];
-    var left = Math.max(0, lastFetch() + PERIOD - Date.now());
+    var left = Math.max(0, lastFetch() + periodMs() - Date.now());
     var upd = M && M.updated_at ? M.updated_at.slice(11, 19) : "—";
     var nk = 0, ny = 0, nu = 0, K = (M && M.kis) || null;
     if (M && M.quotes) Object.keys(M.quotes).forEach(function (s) { var r = M.quotes[s].src; if (r === "kis") nk++; else if (r === "upbit") nu++; else ny++; });
@@ -662,7 +667,7 @@
       : '<span title="kis.env에 한투 앱키를 넣으면 한투 시세를 먼저 써요">출처 야후 ' + ny + " · 한투 키 없음</span>";
     return light("KRX", "^KS11") + light("NYSE", "^GSPC") + light("선물", "ES=F") + srcTxt +
       '<span>기준 <b class="num" style="color:#fff">' + esc(upd) + "</b> KST</span>" +
-      (native ? '<span>다음 갱신 <b class="num" id="iv-cd" style="color:#ffd1da">' + cd(left) + "</b></span>" : '<span>브라우저 보기 · 앱이 받은 파일을 1분마다 다시 읽어요</span>') +
+      (native ? '<span>다음 갱신 <b class="num" id="iv-cd" style="color:#ffd1da">' + cd(left) + "</b></span>" : '<span>브라우저 보기 · 앱이 받은 파일을 주기마다 다시 읽어요</span>') +
       (errs.length ? '<span class="err" title="' + esc(errs.join(", ")) + '">⚠ ' + errs.length + "종목 못 받음</span>" : "") +
       (lastErr ? '<span class="err">⚠ ' + esc(lastErr) + "</span>" : "") +
       '<span class="sp"></span><span>' + esc((M && M.source) || "") + "</span>" +
@@ -804,12 +809,13 @@
 
   // 1초마다: 시계·카운트다운, 1분이 지났으면 새로 받기 (투자 탭을 보고 있을 때만)
   setInterval(function () {
-    if (!onTab()) return;
+    var bg = native && background();
+    if (!onTab() && !bg) return;  // 관리 탭에서 '안 볼 때도 갱신'을 켜면 다른 탭에서도 받는다
     var c = document.getElementById("iv-clock"); if (c) c.innerHTML = clockHtml();
-    var el = document.getElementById("iv-cd"); if (el) el.textContent = loading ? "받는 중" : cd(Math.max(0, lastFetch() + PERIOD - Date.now()));
-    if (document.visibilityState === "hidden" || loading) return;
-    if (native) { if (Date.now() - lastFetch() >= PERIOD && Date.now() - lastTry >= 20000) refresh(false); }
-    else if (Date.now() - lastTry >= PERIOD) reloadFile();
+    var el = document.getElementById("iv-cd"); if (el) el.textContent = loading ? "받는 중" : cd(Math.max(0, lastFetch() + periodMs() - Date.now()));
+    if ((document.visibilityState === "hidden" && !bg) || loading) return;
+    if (native) { if (Date.now() - lastFetch() >= periodMs() && Date.now() - lastTry >= 20000) refresh(false); }
+    else if (Date.now() - lastTry >= periodMs()) reloadFile();
   }, 1000);
 
   window.renderInvest = function (sub, extra) {
@@ -820,7 +826,7 @@
     }
     try { localStorage.setItem(LS_SUB, cur); } catch (e) {}
     render();
-    if (native && !loading && Date.now() - lastFetch() >= PERIOD && Date.now() - lastTry >= 15000) refresh(false);
+    if (native && !loading && Date.now() - lastFetch() >= periodMs() && Date.now() - lastTry >= 15000) refresh(false);
     if (!native && !lastTry) lastTry = Date.now();
   };
   window.leaveInvest = function () { closeDetail(); closeSug(); };

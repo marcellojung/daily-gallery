@@ -17,21 +17,20 @@ import sys
 from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import DATA_DIR, KST, ensure_dirs, load_json, now_kst, save_json  # noqa: E402
+from common import DATA_DIR, KST, ensure_dirs, load_json, now_kst, save_json, settings, update_slots  # noqa: E402
 
 LAST_PATH = os.path.join(DATA_DIR, "last_update.json")
 RUNNING_PATH = os.path.join(DATA_DIR, "running.json")
-AUTO_RETRY_MAX = 3          # 예약 실행에서 채널 수집이 실패하면 같은 시각 몫 안에서 자동으로 다시 시도하는 횟수
-AUTO_RETRY_GAP_MIN = 25     # 자동 재시도 간격(분) — launchd가 30분마다 깨운다
-SLOTS = ((8, 0), (16, 30))  # 자동 실행 시각 (한국시간). 앱의 launchd 등록 시각과 맞춘다.
+# 자동 실행 시각·재시도·자막 재요약 등은 settings.json(관리 탭)에서 읽는다 — common.SETTINGS_SCHEMA 참고
 
 
 def latest_slot(now):
-    today = [now.replace(hour=h, minute=m, second=0, microsecond=0) for h, m in SLOTS]
+    slots = update_slots()
+    today = [now.replace(hour=h, minute=m, second=0, microsecond=0) for h, m in slots]
     past = [t for t in today if t <= now]
     if past:
         return past[-1]
-    h, m = SLOTS[-1]
+    h, m = slots[-1]
     return (now - timedelta(days=1)).replace(hour=h, minute=m, second=0, microsecond=0)
 
 
@@ -43,13 +42,13 @@ def auto_retry_due(now):
     slot = latest_slot(now).isoformat()
     ar = rec.get("auto_retry") or {}
     count = ar.get("count", 0) if ar.get("slot") == slot else 0
-    if count >= AUTO_RETRY_MAX:
+    if count >= settings()["auto_retry_max"]:
         return False
     try:
         last = datetime.fromisoformat(rec.get("ran_at", "")).astimezone(KST)
     except ValueError:
         return True
-    return now - last >= timedelta(minutes=AUTO_RETRY_GAP_MIN)
+    return now - last >= timedelta(minutes=settings()["auto_retry_gap_min"])
 
 
 def mark_running(source, target="youtube"):
@@ -78,8 +77,6 @@ def covered(now):
         return False
 
 
-UPGRADE_DAYS = 7     # 설명 기반 요약을 자막으로 다시 만들어 보는 기간(업로드 후 며칠까지)
-UPGRADE_MAX = 6      # 업데이트 한 번에 자막으로 다시 요약할 최대 개수
 UPGRADE_TRIES = 2    # '자막이 정말 없음'으로 확인되면 몇 번까지 다시 볼지 (429·네트워크 문제는 세지 않음)
 TRIED_PATH = os.path.join(DATA_DIR, "transcript_tried.json")
 
@@ -106,7 +103,7 @@ def description_videos(days=None):
 def queue_transcript_upgrades(fetch_youtube, force=False):
     """설명 기반으로 요약된 영상에 자막이 생겼으면 다시 요약하도록 queue에 넣는다.
 
-    force=False(업데이트마다): 최근 UPGRADE_DAYS일, 최대 UPGRADE_MAX개, '자막 없음'이 UPGRADE_TRIES번 확인된 영상은 건너뜀.
+    force=False(업데이트마다): 최근 transcript_upgrade_days일, 최대 transcript_upgrade_max개(settings.json), '자막 없음'이 UPGRADE_TRIES번 확인된 영상은 건너뜀.
     force=True('자막 다시 받기' 버튼): 기간·횟수 제한 없이 설명 기반 영상 전부.
     유튜브가 429로 막으면 그 자리에서 멈추고, 못 본 영상은 시도로 세지 않는다.
     돌려주는 값: {"added", "checked", "none", "limited", "left"}
@@ -118,7 +115,8 @@ def queue_transcript_upgrades(fetch_youtube, force=False):
         return res
     tried = load_json(TRIED_PATH, {}) or {}
     todo = []
-    for meta, _ in description_videos(None if force else UPGRADE_DAYS):
+    cfg = settings()
+    for meta, _ in description_videos(None if force else cfg["transcript_upgrade_days"]):
         vid = meta["id"]
         if os.path.exists(os.path.join(QUEUE_DIR, vid + ".json")):
             continue
@@ -127,7 +125,7 @@ def queue_transcript_upgrades(fetch_youtube, force=False):
         todo.append(meta)
     for i, meta in enumerate(todo):
         vid = meta["id"]
-        if (not force and res["added"] >= UPGRADE_MAX) or fetch_youtube._rate_limited[0]:
+        if (not force and res["added"] >= cfg["transcript_upgrade_max"]) or fetch_youtube._rate_limited[0]:
             res["limited"] = res["limited"] or fetch_youtube._rate_limited[0]
             res["left"] = len(todo) - i
             break
@@ -208,6 +206,8 @@ def main():
 
     now = now_kst()
     auto_retry = False
+    if args.source == "schedule" and not settings()["auto_update"]:
+        return 0  # 관리 탭에서 자동 수집을 껐음
     if args.source == "schedule" and covered(now):
         if not auto_retry_due(now):
             return 0  # 이번 시각(08:00/16:30) 몫은 이미 처리됨
@@ -236,11 +236,19 @@ def run(args, now):
     import summarize_local
     import build
 
-    fetch = fetch_youtube.main(["--no-build"] + (["--only-failed"] if retry else [])) or {}
-    fetched_ok = any(c.get("ok") for c in fetch.get("channels", []))
+    cfg = settings()
+    if cfg["collect_youtube"]:
+        fetch = fetch_youtube.main(["--no-build", "--lookback", str(cfg["lookback_hours"])] + (["--only-failed"] if retry else [])) or {}
+    else:
+        print("유튜브 수집 꺼짐(관리 탭)", flush=True)
+        fetch = {"channels": [], "queued": []}
+    fetched_ok = any(c.get("ok") for c in fetch.get("channels", [])) or not cfg["collect_youtube"]
     # 블로그(blogs.md) 새 글 확인 — 결과는 fetch_status.json에 합쳐진다
     try:
         import fetch_blogs
+        if not cfg["collect_blogs"]:
+            raise RuntimeError("블로그 수집 꺼짐(관리 탭)")
+        fetch_blogs.LOOKBACK_HOURS = cfg["lookback_hours"]
         blog = fetch_blogs.main(["--only-failed"] if retry else [])
         fetched_ok = fetched_ok or any(c.get("ok") for c in blog.get("channels", []))
         fetch = dict(fetch, queued=list(fetch.get("queued", [])) + blog.get("queued", []))
@@ -248,14 +256,16 @@ def run(args, now):
         print("블로그 확인 실패: %s" % exc, flush=True)
     status_now = load_json(os.path.join(DATA_DIR, "fetch_status.json"), {}) or {}
     fetch = dict(fetch, channels=status_now.get("channels", fetch.get("channels", [])))
-    upgrades = queue_transcript_upgrades(fetch_youtube)["added"]
+    upgrades = queue_transcript_upgrades(fetch_youtube)["added"] if cfg["transcript_upgrade"] and cfg["collect_youtube"] else 0
     print("요약 중…", flush=True)
     summ = summarize_local.run()
     build.main()
     archives = []
     try:  # 지난 글 전체 보관·요약·인사이트 노트 (blogs.md에 '보관'이 적힌 블로그만, 한 번에 조금씩)
         import blog_archive
-        if not retry and blog_archive.archive_blogs():
+        blog_archive.MAX_FETCH = cfg["blog_archive_fetch"]
+        blog_archive.MAX_DIGEST_BATCHES = cfg["blog_archive_digest_batches"]
+        if not retry and cfg["blog_archive"] and blog_archive.archive_blogs():
             print("블로그 지난 글 보관·정리 중…", flush=True)
             archives = blog_archive.run()
     except Exception as exc:
