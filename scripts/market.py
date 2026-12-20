@@ -32,6 +32,7 @@ from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import DATA_DIR, INFOGRAPHIC_DIR, KST, ROOT, load_json, now_kst, save_json  # noqa: E402
+import common  # noqa: E402
 import kis  # noqa: E402
 
 OUT_JS = os.path.join(DATA_DIR, "market-data.js")
@@ -42,11 +43,24 @@ LOG = os.path.join(DATA_DIR, "market.log")
 WATCHLIST = os.path.join(ROOT, "watchlist.json")
 SETTINGS = os.path.join(ROOT, "settings.json")
 
-FRESH_SEC = 45       # 1분 주기: 이보다 최근에 받았으면 (자동 갱신 때) 다시 받지 않음
+# 주기·출처는 settings.json(관리 탭)에서 읽는다 → apply_settings()
+FRESH_SEC = 45       # 갱신 주기 - 15초: 이보다 최근에 받았으면 (자동 갱신 때) 다시 받지 않음
 MIN_FORCE_SEC = 15   # '새로고침'을 연달아 눌러도 15초 안에는 다시 받지 않음
-NEWS_SEC = 300       # 뉴스는 5분마다만 (Google 뉴스 RSS에 부담 주지 않게)
-YAHOO_SEC = 180      # 한투에 없는 몇 종목만 Yahoo로, 3분마다만
-YAHOO_PAUSE = 900    # Yahoo가 429(요청 너무 많음)를 주면 15분 쉼
+NEWS_SEC = 300       # 뉴스 주기
+YAHOO_SEC = 180      # 한투·업비트에 없는 몇 종목만 Yahoo로
+YAHOO_PAUSE = 900    # Yahoo가 429(요청 너무 많음)를 주면 쉬는 시간
+SRC = {"kis": True, "upbit": True, "yahoo": True}
+
+
+def apply_settings():
+    global FRESH_SEC, NEWS_SEC, YAHOO_SEC, YAHOO_PAUSE, CRYPTO_TOP
+    c = common.settings()
+    FRESH_SEC = max(15, c["market_period_sec"] - 15)
+    NEWS_SEC, YAHOO_SEC, YAHOO_PAUSE = c["market_news_sec"], c["market_yahoo_sec"], c["market_yahoo_pause_sec"]
+    CRYPTO_TOP = c["crypto_top"]
+    kis.INTERVAL = c["kis_interval"]
+    SRC.update(kis=c["source_kis"], upbit=c["source_upbit"], yahoo=c["source_yahoo"])
+    return c
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
 CURL = "/usr/bin/curl" if os.path.exists("/usr/bin/curl") else "curl"
 SYMBOL_RE = re.compile(r"^[A-Za-z0-9.^=\-]{1,24}$")
@@ -730,13 +744,14 @@ def kis_fetch(k, syms, watch):
 
 
 def refresh(watch=None):
+    cfg = apply_settings()
     watch = watch or load_watch()
     old = load_json(CACHE, None) or {}
     t0 = time.time()
     syms = all_symbols(watch)
     quotes, errors, breadth = {}, {}, {}
-    key, secret, frm = kis.credentials()
-    kinfo = {"on": bool(key), "from": frm, "error": "", "errors": {}, "calls": 0, "count": 0}
+    key, secret, frm = kis.credentials() if SRC["kis"] else ("", "", "")
+    kinfo = {"on": bool(key), "off": not SRC["kis"], "from": frm, "error": "", "errors": {}, "calls": 0, "count": 0}
     kis_rates = []
     if key:
         k = kis.Kis(key, secret)
@@ -759,11 +774,11 @@ def refresh(watch=None):
     # Yahoo: 3분마다만, 429면 15분 쉼. 그 사이엔 지난 값을 그대로 씀
     ys = load_json(YAHOO_STATE, {}) or {}
     oldq = old.get("quotes") or {}
-    yahoo_due = rest and time.time() - ys.get("at", 0) >= YAHOO_SEC and time.time() >= ys.get("pause_until", 0)
+    yahoo_due = SRC["yahoo"] and rest and time.time() - ys.get("at", 0) >= YAHOO_SEC and time.time() >= ys.get("pause_until", 0)
     news_due = time.time() - (old.get("news_at") or 0) >= NEWS_SEC or not old.get("news")
     with ThreadPoolExecutor(max_workers=4) as ex:
         fq = ex.submit(fetch_quotes, rest) if yahoo_due else None
-        fu = ex.submit(fetch_upbit, up_syms, detail, (quotes.get("KRW=X") or {}).get("p"))
+        fu = ex.submit(fetch_upbit, up_syms, detail, (quotes.get("KRW=X") or {}).get("p")) if SRC["upbit"] else None
         fn = ex.submit(fetch_news) if news_due else None
         fr = ex.submit(fetch_kr_rates) if not kis_rates else None
         if fq:
@@ -778,11 +793,12 @@ def refresh(watch=None):
                 if s in oldq and oldq[s].get("src") == "yahoo":
                     yq[s] = oldq[s]
                 else:
-                    errors[s] = "Yahoo 쉬는 중(429 뒤 15분)" if time.time() < ys.get("pause_until", 0) else "Yahoo 다음 차례(3분마다)"
+                    errors[s] = ("Yahoo 꺼짐(관리 탭)" if not SRC["yahoo"] else "Yahoo 쉬는 중(429 뒤)" if time.time() < ys.get("pause_until", 0)
+                                 else "Yahoo 다음 차례")
         for q in yq.values():
             q["src"] = "yahoo"
         quotes.update(yq)
-        uq, ue, crypto = fu.result()
+        uq, ue, crypto = fu.result() if fu else ({}, {s: "업비트 꺼짐(관리 탭)" for s in up_syms}, None)
         quotes.update(uq)
         errors.update(ue)
         if fn:
@@ -807,7 +823,8 @@ def refresh(watch=None):
         "updated_at": now_kst().isoformat(timespec="seconds"), "fetched_at": time.time(), "took": round(time.time() - t0, 1),
         "ok": len(quotes) > 0, "quotes": quotes, "errors": errors, "news": news, "news_errors": news_err, "news_at": news_at,
         "yahoo": {"pause_until": ys.get("pause_until", 0), "last_error": ys.get("last_error", "")},
-        "crypto": crypto or old.get("crypto"),
+        "crypto": crypto or (old.get("crypto") if SRC["upbit"] else None),
+        "settings": {"period_sec": cfg["market_period_sec"], "background": cfg["market_background"], "sources": dict(SRC)},
         "brief": read_brief(), "kr_rates": kr_rates, "config": config(watch), "kis": kinfo, "kr_breadth": breadth,
         "source": ("한국투자증권 Open API" + (" + Yahoo" if any(q.get("src") == "yahoo" for q in quotes.values()) else "") if kinfo["count"]
                    else "Yahoo Finance(지연 시세 포함)") + " · 업비트 · Google 뉴스",
@@ -935,6 +952,7 @@ class Lock:
 
 def handle(req):
     op = req.get("op") or "refresh"
+    apply_settings()
     with Lock():
         cache = load_json(CACHE, None)
         age = time.time() - (cache or {}).get("fetched_at", 0)
@@ -942,6 +960,8 @@ def handle(req):
             if cache and (age < MIN_FORCE_SEC or (not req.get("force") and age < FRESH_SEC)):
                 cache["config"] = config(load_watch())
                 cache["brief"] = read_brief()
+                c = common.settings()
+                cache["settings"] = {"period_sec": c["market_period_sec"], "background": c["market_background"], "sources": dict(SRC)}
                 return {"ok": True, "cached": True, "data": cache}
             return {"ok": True, "data": refresh()}
         if op == "watch-add":

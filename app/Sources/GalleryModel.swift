@@ -8,8 +8,36 @@ final class GalleryModel: ObservableObject {
     static let oldLabels = ["local.dailygallery.youtube-fetch"]
     static let artifactURL = URL(string: "https://claude.ai/artifact/PTaDKUVDjL5GvNyN3Qn8Zm")!
     static let claudeCodeHelpURL = URL(string: "https://code.claude.com/docs/en/setup")!
-    /// 자동 실행 시각 (scripts/update.py의 SLOTS와 같게 유지)
-    static let scheduleTimes: [(hour: Int, minute: Int)] = [(8, 0), (16, 30)]
+    /// 자동 실행 시각: settings.json의 update_times (관리 탭에서 바꿈). 없으면 08:00 · 16:30
+    static var scheduleTimes: [(hour: Int, minute: Int)] {
+        let list = (readSettings()["update_times"] as? [String]) ?? ["08:00", "16:30"]
+        let times: [(hour: Int, minute: Int)] = list.compactMap { (t: String) -> (hour: Int, minute: Int)? in
+            let p = t.split(separator: ":").compactMap { Int($0) }
+            guard p.count == 2, (0..<24).contains(p[0]), (0..<60).contains(p[1]) else { return nil }
+            return (hour: p[0], minute: p[1])
+        }
+        return times.isEmpty ? [(8, 0), (16, 30)] : times
+    }
+    /// settings.json의 auto_update (관리 탭 '자동 수집 켜기'). 없으면 켜짐
+    static var autoUpdateSetting: Bool { (readSettings()["auto_update"] as? Bool) ?? true }
+
+    static func settingsURL() -> URL? { locateRoot()?.appendingPathComponent("settings.json") }
+
+    static func readSettings() -> [String: Any] {
+        guard let url = settingsURL(), let data = try? Data(contentsOf: url),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
+        return obj
+    }
+
+    /// settings.json의 한 값만 바꿔 쓴다(다른 값은 그대로)
+    static func writeSetting(_ key: String, _ value: Any) {
+        guard let url = settingsURL() else { return }
+        var obj = readSettings()
+        obj[key] = value
+        if let data = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys]) {
+            try? data.write(to: url, options: .atomic)
+        }
+    }
     static var scheduleLabelText: String {
         scheduleTimes.map { String(format: "%02d:%02d", $0.hour, $0.minute) }.joined(separator: " · ")
     }
@@ -44,9 +72,12 @@ final class GalleryModel: ObservableObject {
         // 처음 실행하면 자동 업데이트를 켜 둔다 (끄면 그 선택을 유지)
         if root != nil && !UserDefaults.standard.bool(forKey: "scheduleInitialized") {
             UserDefaults.standard.set(true, forKey: "scheduleInitialized")
-            setSchedule(true)
-        } else if root != nil && scheduleOn {
-            setSchedule(true) // 앱/폴더 위치가 바뀌었을 수 있으니 경로 갱신
+            setSchedule(Self.autoUpdateSetting)
+        } else if root != nil {
+            // 예전에 메뉴로 껐던 선택을 settings.json(관리 탭)으로 옮겨 둔다
+            if Self.readSettings()["auto_update"] == nil { Self.writeSetting("auto_update", scheduleOn) }
+            // 앱/폴더 위치·관리 탭의 시각이 바뀌었을 수 있으니 다시 등록 (꺼져 있으면 그대로)
+            if Self.autoUpdateSetting || scheduleOn { setSchedule(Self.autoUpdateSetting) }
         }
         // 예약 실행이 페이지를 갱신하면 자동으로 새로고침
         watchTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
@@ -270,6 +301,18 @@ final class GalleryModel: ObservableObject {
 
     // MARK: - 자동 실행 (launchd)
 
+    /// 메뉴의 '자동 업데이트' 토글: settings.json에도 적어 관리 탭과 맞춘다
+    func setAutoUpdate(_ on: Bool) {
+        Self.writeSetting("auto_update", on)
+        setSchedule(on)
+    }
+
+    /// 관리 탭에서 설정을 저장한 뒤: settings.json의 켜짐/시각대로 다시 등록
+    func applyScheduleSettings() {
+        setSchedule(Self.autoUpdateSetting)
+        statusText = scheduleOn ? "자동 수집 시각: \(Self.scheduleLabelText)" : "자동 수집 꺼짐"
+    }
+
     func setSchedule(_ on: Bool) {
         guard let root = root else { return }
         let fm = FileManager.default
@@ -286,7 +329,7 @@ final class GalleryModel: ObservableObject {
                 "ProgramArguments": ["/usr/bin/python3", root.appendingPathComponent("scripts/update.py").path, "--source", "schedule"],
                 "WorkingDirectory": root.path,
                 "EnvironmentVariables": ["PATH": toolPath, "PYTHONUNBUFFERED": "1"],
-                // 08:00, 16:30에 실행. 잠자기/전원 꺼짐으로 놓치면 30분 간격 확인에서 따라잡는다
+                // settings.json의 시각(기본 08:00, 16:30)에 실행. 잠자기/전원 꺼짐으로 놓치면 30분 간격 확인에서 따라잡는다
                 // (update.py가 이미 처리한 시각이면 바로 끝낸다).
                 "StartCalendarInterval": Self.scheduleTimes.map { ["Hour": $0.hour, "Minute": $0.minute] },
                 "StartInterval": 1800,

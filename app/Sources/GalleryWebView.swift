@@ -11,6 +11,8 @@ import AppKit
 ///   {action: "leave", req, payload} 플래너 탭 저장({id, data}) → scripts/db.py leave, 결과는 window.onLeaveSaved(req, 결과)
 ///   {action: "market", req, payload} 투자 탭 시세·관심종목({op: refresh|watch-add|watch-remove}) → scripts/market.py --json,
 ///                                    결과는 window.onMarketData(req, 결과). 투자 탭이 열려 있는 동안 1분마다 부른다.
+///   {action: "admin", req, payload}  관리 탭(상태·설정 저장·로그·바로 실행) → scripts/admin.py --json, 결과는 window.onAdminData(req, 결과)
+///   {action: "schedule"}             관리 탭에서 자동 수집 켜짐·시각을 바꾼 뒤 → launchd 다시 등록(GalleryModel.applyScheduleSettings)
 /// 앱 → 페이지: window.onUpdateState({busy, target, automatic, text})로 실행 중 상태(스피너)를 알려준다.
 struct GalleryWebView: NSViewRepresentable {
     let root: URL
@@ -20,6 +22,7 @@ struct GalleryWebView: NSViewRepresentable {
     var automatic = false
     var statusText = ""
     var onUpdate: (String) -> Void = { _ in }
+    var onSchedule: () -> Void = {}
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -32,6 +35,7 @@ struct GalleryWebView: NSViewRepresentable {
         context.coordinator.root = root
         context.coordinator.lastToken = reloadToken
         context.coordinator.onUpdate = onUpdate
+        context.coordinator.onSchedule = onSchedule
         context.coordinator.setState(stateJSON, on: web)
         load(web)
         return web
@@ -39,6 +43,7 @@ struct GalleryWebView: NSViewRepresentable {
 
     func updateNSView(_ web: WKWebView, context: Context) {
         context.coordinator.onUpdate = onUpdate
+        context.coordinator.onSchedule = onSchedule
         if context.coordinator.root != root {
             context.coordinator.root = root
             context.coordinator.lastToken = reloadToken
@@ -65,9 +70,11 @@ struct GalleryWebView: NSViewRepresentable {
         var root: URL?
         var lastToken = 0
         var onUpdate: (String) -> Void = { _ in }
+        var onSchedule: () -> Void = {}
         private var lastState = ""
         private let dbQueue = DispatchQueue(label: "local.dailygallery.db")
         private let marketQueue = DispatchQueue(label: "local.dailygallery.market")
+        private let adminQueue = DispatchQueue(label: "local.dailygallery.admin")
 
         /// 실행 상태가 바뀌었을 때만 페이지에 알린다.
         func setState(_ json: String, on web: WKWebView) {
@@ -94,16 +101,21 @@ struct GalleryWebView: NSViewRepresentable {
                 }
                 return
             }
-            if action == "market" {
+            if action == "schedule" {
+                onSchedule()
+                return
+            }
+            if action == "market" || action == "admin" {
                 guard let req = (body["req"] as? NSNumber)?.intValue,
                       let payload = body["payload"] as? [String: Any],
                       let input = try? JSONSerialization.data(withJSONObject: payload),
                       let root = root else { return }
                 weak var web = message.webView
-                // 시세 받기는 10~20초 걸릴 수 있어서 DB 저장 줄과 따로 돌린다
-                marketQueue.async {
-                    let (_, out) = Self.runDB(root: root, args: ["--json"], input: input, script: "scripts/market.py")
-                    var result = "{\"ok\":false,\"error\":\"시세를 받지 못했어요\"}"
+                // 시세 받기·관리 탭 실행은 10~20초 걸릴 수 있어서 DB 저장 줄과 따로 돌린다
+                let isMarket = action == "market"
+                (isMarket ? marketQueue : adminQueue).async {
+                    let (_, out) = Self.runDB(root: root, args: ["--json"], input: input, script: isMarket ? "scripts/market.py" : "scripts/admin.py")
+                    var result = "{\"ok\":false,\"error\":\"" + (isMarket ? "시세를 받지 못했어요" : "관리 작업을 하지 못했어요") + "\"}"
                     if let data = out.data(using: .utf8),
                        let obj = try? JSONSerialization.jsonObject(with: data),
                        let clean = try? JSONSerialization.data(withJSONObject: obj),
@@ -111,7 +123,8 @@ struct GalleryWebView: NSViewRepresentable {
                         result = json
                     }
                     DispatchQueue.main.async {
-                        web?.evaluateJavaScript("window.onMarketData && window.onMarketData(\(req), \(result))", completionHandler: nil)
+                        let cb = isMarket ? "onMarketData" : "onAdminData"
+                        web?.evaluateJavaScript("window.\(cb) && window.\(cb)(\(req), \(result))", completionHandler: nil)
                     }
                 }
                 return
