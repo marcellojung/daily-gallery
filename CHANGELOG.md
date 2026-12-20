@@ -1,5 +1,19 @@
 # 변경 기록
 
+## 2026-12-18
+
+### 좋아요 · 새 글/봤어요/좋아요 칸
+- 유튜브·블로그 카드에 **♡ 좋아요** 버튼 추가. 저장은 '봤어요'와 같은 길: 앱 `{action: "like"}` → `scripts/db.py like <ID> on|off` → `videos.liked`/`liked_at` 열(자동 추가), `data/liked.js`.
+- '모두 / 안 본 것 / 본 것' 필터를 **새 글 / 봤어요 / ♥ 좋아요 / 전체**로 바꿈(기본: 새 글). 한 글은 한 칸에만: 좋아요 > 봤어요 > 새 글.
+  버튼을 누르면 해당 칸으로 옮겨지고 '되돌리기' 알림이 뜸.
+- `GalleryWebView.swift`: `like` 메시지 처리(watch와 같은 길), `build.py`가 `liked.js`도 다시 씀.
+
+### 플래너 탭
+- 새 탭 **플래너**(`#leave`, 육아휴직 플래너): 주간 체크 · 할 일 · 주간 인포그래픽. 코드는 `leave/leave.js`, `leave/leave.css`.
+- 저장: 앱에서는 `{action: "leave"}` 메시지 → `scripts/db.py leave` → `data/gallery.db`의 `leave_docs` 표, `data/leave-data.js` 다시 쓰기.
+  브라우저로 열면 localStorage에만. 앱을 다시 빌드하기 전에 적은 내용은 웹뷰에 남아 있다가 새 앱에서 처음 열 때 DB로 옮겨짐.
+- `GalleryWebView.swift`: `leave` 메시지 처리 추가(`note`와 같은 길). 반영하려면 `앱 만들기.command`로 다시 빌드.
+
 ## 2026-12-03
 
 ### 자막 다시 받기

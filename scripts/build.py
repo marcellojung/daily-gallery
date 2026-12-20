@@ -229,6 +229,7 @@ def main():
             "last_update": load_json(os.path.join(DATA_DIR, "last_update.json"), None),
         }
         db.export_watched(con)
+        db.export_liked(con)
         db.export_notes(con)
     finally:
         con.close()
