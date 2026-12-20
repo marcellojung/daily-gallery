@@ -7,6 +7,7 @@
 
 명령:
   python3 scripts/db.py watch <영상ID> on|off   봤어요 표시/해제 (앱의 버튼이 이걸 부른다)
+  python3 scripts/db.py like <영상ID> on|off    좋아요 표시/해제 (앱의 ♥ 버튼이 이걸 부른다, data/liked.js 다시 쓰기)
   python3 scripts/db.py export                  data/watched.js 다시 만들기
   python3 scripts/db.py stats                   날짜별 누적 현황 출력
   python3 scripts/db.py csv [파일]               영상 표를 CSV로 내보내기 (기본: data/videos.csv)
@@ -14,10 +15,13 @@
        {"op":"add","text":"...","source_type":"video|infographic|free","source_id":"...","source_title":"...","quote":"..."}
        {"op":"update","id":3,"text":"...","status":"open|done"}   {"op":"delete","id":3}
   python3 scripts/db.py notes                   내 아이디어 목록 출력 (notes/ideas.md, data/notes.js 다시 쓰기)
+  python3 scripts/db.py leave < JSON            플래너 탭 저장 (앱이 부른다): {"id":"settings|goals|wYYYY-MM-DD|t_xxx","data":{...}}
+                                                바뀔 때마다 data/leave-data.js(페이지용)를 다시 쓴다
 
 다른 도구로 열어보기: DB Browser for SQLite 등으로 data/gallery.db를 열면 된다.
 표: videos(영상), video_tags(종목·키워드), video_ideas(투자 아이디어), infographics(시황),
-    daily_summary(날짜별 영상 수·본 수 뷰), notes(내가 직접 적은 투자 아이디어)
+    daily_summary(날짜별 영상 수·본 수 뷰), notes(내가 직접 적은 투자 아이디어),
+    leave_docs(플래너 탭: 기간 설정·목표·주간 체크·할 일, id별 JSON 한 덩어리)
 
 내 아이디어는 DB에 저장되고, 바뀔 때마다 notes/ideas.md(사람이 읽는 백업, git에는 안 들어감)와
 data/notes.js(페이지용)를 다시 쓴다.
@@ -37,10 +41,14 @@ CONTENT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,80}$")
 
 DB_PATH = os.path.join(DATA_DIR, "gallery.db")
 WATCHED_JS = os.path.join(DATA_DIR, "watched.js")
+LIKED_JS = os.path.join(DATA_DIR, "liked.js")
 NOTES_JS = os.path.join(DATA_DIR, "notes.js")
 NOTES_MD = os.path.join(ROOT, "notes", "ideas.md")
 NOTE_SOURCES = ("video", "infographic", "free")
 NOTE_MAX = 4000
+LEAVE_JS = os.path.join(DATA_DIR, "leave-data.js")
+LEAVE_ID_RE = re.compile(r"^(settings|goals|w\d{4}-\d{2}-\d{2}|t_[A-Za-z0-9_]{1,40})$")
+LEAVE_MAX = 20000
 SCHEMA_VERSION = "1"
 
 SCHEMA = """
@@ -98,6 +106,11 @@ CREATE VIEW IF NOT EXISTS daily_summary AS
          SUM(watched) AS watched,
          GROUP_CONCAT(DISTINCT channel) AS channels
   FROM videos GROUP BY date ORDER BY date DESC;
+CREATE TABLE IF NOT EXISTS leave_docs (
+  id         TEXT PRIMARY KEY,  -- settings | goals | wYYYY-MM-DD(주) | t_...(할 일)
+  data       TEXT NOT NULL,     -- JSON
+  updated_at TEXT NOT NULL
+);
 """
 
 
@@ -112,6 +125,11 @@ def connect():
     cols = {r[1] for r in con.execute("PRAGMA table_info(videos)")}
     if "kind" not in cols:
         con.execute("ALTER TABLE videos ADD COLUMN kind TEXT NOT NULL DEFAULT 'youtube'")
+    # 좋아요 (봤어요처럼 DB에만 저장, 다시 빌드해도 유지)
+    if "liked" not in cols:
+        con.execute("ALTER TABLE videos ADD COLUMN liked INTEGER NOT NULL DEFAULT 0")
+    if "liked_at" not in cols:
+        con.execute("ALTER TABLE videos ADD COLUMN liked_at TEXT")
     con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', ?)", (SCHEMA_VERSION,))
     return con
 
@@ -158,6 +176,7 @@ def all_videos(con):
         d["tags"] = json.loads(d["tags"] or "[]")
         d["ideas"] = json.loads(d["ideas"] or "[]")
         d["watched"] = bool(d["watched"])
+        d["liked"] = bool(d.get("liked"))
         out.append(d)
     return out
 
@@ -178,6 +197,16 @@ def export_watched(con):
     with open(tmp, "w", encoding="utf-8") as f:
         f.write("window.WATCHED = %s;\n" % payload)
     os.replace(tmp, WATCHED_JS)
+
+
+def export_liked(con):
+    """'좋아요' 상태를 data/liked.js로 쓴다 (watched.js와 같은 방식)."""
+    m = {r["id"]: r["liked_at"] or "" for r in con.execute("SELECT id, liked_at FROM videos WHERE liked = 1")}
+    payload = json.dumps(m, ensure_ascii=False).replace("</", "<\\/")
+    tmp = LIKED_JS + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write("window.LIKED = %s;\n" % payload)
+    os.replace(tmp, LIKED_JS)
 
 
 # ---------- 내 아이디어 ----------
@@ -270,6 +299,43 @@ def export_notes(con):
     os.replace(tmp, NOTES_MD)
 
 
+def leave_op(con, req):
+    """육아휴직 탭의 문서 하나(id별 JSON)를 넣거나 바꾼다."""
+    did = str(req.get("id") or "")
+    if not LEAVE_ID_RE.match(did):
+        raise ValueError("알 수 없는 항목이에요: %s" % did[:40])
+    data = req.get("data")
+    if not isinstance(data, dict):
+        raise ValueError("내용이 비어 있어요")
+    raw = json.dumps(data, ensure_ascii=False)
+    if len(raw) > LEAVE_MAX:
+        raise ValueError("내용이 너무 길어요")
+    con.execute("""INSERT INTO leave_docs (id, data, updated_at) VALUES (?, ?, ?)
+                   ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at""",
+                (did, raw, _now()))
+    return {"ok": True, "id": did}
+
+
+def export_leave(con):
+    docs = {}
+    for r in con.execute("SELECT id, data FROM leave_docs ORDER BY id"):
+        try:
+            docs[r["id"]] = json.loads(r["data"])
+        except ValueError:
+            pass
+    payload = json.dumps(docs, ensure_ascii=False).replace("</", "<\\/")
+    tmp = LEAVE_JS + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write("window.LEAVE = %s;\n" % payload)
+    os.replace(tmp, LEAVE_JS)
+
+
+def set_liked(con, vid, on):
+    cur = con.execute("UPDATE videos SET liked = ?, liked_at = ? WHERE id = ?",
+                      (1 if on else 0, _now() if on else None, vid))
+    return cur.rowcount
+
+
 def set_watched(con, vid, on):
     cur = con.execute("UPDATE videos SET watched = ?, watched_at = ? WHERE id = ?",
                       (1 if on else 0, _now() if on else None, vid))
@@ -294,6 +360,17 @@ def main(argv):
                 print("DB에 없는 영상이에요: " + argv[1], file=sys.stderr)
                 return 1
             print("ok")
+        elif cmd == "like":
+            if len(argv) < 3 or not CONTENT_ID_RE.match(argv[1]) or argv[2] not in ("on", "off", "1", "0"):
+                print("사용법: db.py like <영상ID> on|off", file=sys.stderr)
+                return 2
+            with con:
+                n = set_liked(con, argv[1], argv[2] in ("on", "1"))
+            export_liked(con)
+            if not n:
+                print("DB에 없는 영상이에요: " + argv[1], file=sys.stderr)
+                return 1
+            print("ok")
         elif cmd == "note":
             try:
                 req = json.loads(sys.stdin.read() or "{}")
@@ -304,6 +381,16 @@ def main(argv):
                 return 1
             export_notes(con)
             print(json.dumps(res, ensure_ascii=False))
+        elif cmd == "leave":
+            try:
+                req = json.loads(sys.stdin.read() or "{}")
+                with con:
+                    res = leave_op(con, req)
+            except (ValueError, TypeError, AttributeError, sqlite3.Error) as exc:
+                print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+                return 1
+            export_leave(con)
+            print(json.dumps(res, ensure_ascii=False))
         elif cmd == "notes":
             export_notes(con)
             for n in all_notes(con):
@@ -311,6 +398,8 @@ def main(argv):
         elif cmd == "export":
             export_watched(con)
             export_notes(con)
+            export_leave(con)
+            export_liked(con)
             print("watched.js 갱신")
         elif cmd == "stats":
             for d in daily(con, 1000):
