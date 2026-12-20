@@ -9,6 +9,8 @@ import AppKit
 ///   {action: "update", target}      탭별 업데이트 버튼 → GalleryModel.runUpdate(target:)
 ///   {action: "note", req, payload}  내 아이디어 추가·수정·삭제 → scripts/db.py note, 결과는 window.onNoteSaved(req, 결과)
 ///   {action: "leave", req, payload} 플래너 탭 저장({id, data}) → scripts/db.py leave, 결과는 window.onLeaveSaved(req, 결과)
+///   {action: "market", req, payload} 투자 탭 시세·관심종목({op: refresh|watch-add|watch-remove}) → scripts/market.py --json,
+///                                    결과는 window.onMarketData(req, 결과). 투자 탭이 열려 있는 동안 1분마다 부른다.
 /// 앱 → 페이지: window.onUpdateState({busy, target, automatic, text})로 실행 중 상태(스피너)를 알려준다.
 struct GalleryWebView: NSViewRepresentable {
     let root: URL
@@ -65,6 +67,7 @@ struct GalleryWebView: NSViewRepresentable {
         var onUpdate: (String) -> Void = { _ in }
         private var lastState = ""
         private let dbQueue = DispatchQueue(label: "local.dailygallery.db")
+        private let marketQueue = DispatchQueue(label: "local.dailygallery.market")
 
         /// 실행 상태가 바뀌었을 때만 페이지에 알린다.
         func setState(_ json: String, on web: WKWebView) {
@@ -88,6 +91,28 @@ struct GalleryWebView: NSViewRepresentable {
             if action == "update" {
                 if let target = body["target"] as? String, ["youtube", "retry", "rebuild", "subs"].contains(target) {
                     onUpdate(target)
+                }
+                return
+            }
+            if action == "market" {
+                guard let req = (body["req"] as? NSNumber)?.intValue,
+                      let payload = body["payload"] as? [String: Any],
+                      let input = try? JSONSerialization.data(withJSONObject: payload),
+                      let root = root else { return }
+                weak var web = message.webView
+                // 시세 받기는 10~20초 걸릴 수 있어서 DB 저장 줄과 따로 돌린다
+                marketQueue.async {
+                    let (_, out) = Self.runDB(root: root, args: ["--json"], input: input, script: "scripts/market.py")
+                    var result = "{\"ok\":false,\"error\":\"시세를 받지 못했어요\"}"
+                    if let data = out.data(using: .utf8),
+                       let obj = try? JSONSerialization.jsonObject(with: data),
+                       let clean = try? JSONSerialization.data(withJSONObject: obj),
+                       let json = String(data: clean, encoding: .utf8) {
+                        result = json
+                    }
+                    DispatchQueue.main.async {
+                        web?.evaluateJavaScript("window.onMarketData && window.onMarketData(\(req), \(result))", completionHandler: nil)
+                    }
                 }
                 return
             }
@@ -130,11 +155,11 @@ struct GalleryWebView: NSViewRepresentable {
             }
         }
 
-        /// scripts/db.py 실행. input은 표준입력으로 넘기고, (성공 여부, 표준출력)을 돌려준다.
-        private static func runDB(root: URL, args: [String], input: Data? = nil) -> (Bool, String) {
+        /// scripts/db.py(또는 script) 실행. input은 표준입력으로 넘기고, (성공 여부, 표준출력)을 돌려준다.
+        private static func runDB(root: URL, args: [String], input: Data? = nil, script: String = "scripts/db.py") -> (Bool, String) {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
-            p.arguments = [root.appendingPathComponent("scripts/db.py").path] + args
+            p.arguments = [root.appendingPathComponent(script).path] + args
             p.currentDirectoryURL = root
             let outPipe = Pipe()
             p.standardOutput = outPipe

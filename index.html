@@ -213,13 +213,14 @@
   .warn { background: var(--warn-soft); color: var(--warn); padding: 8px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 14px; }
 </style>
 <link rel="stylesheet" href="leave/leave.css">
+<link rel="stylesheet" href="invest/invest.css">
 </head>
 <body>
 <header>
   <div class="bar">
     <div class="brand">데일리 갤러리<small>투자 아이디어 노트</small></div>
     <nav>
-      <a href="#info" data-tab="info">시황 인포그래픽</a>
+      <a href="#invest" data-tab="invest">투자</a>
       <a href="#yt" data-tab="yt">유튜브·블로그</a>
       <a href="#db" data-tab="db">데이터 표</a>
       <a href="#ideas" data-tab="ideas">내 아이디어</a>
@@ -237,6 +238,8 @@
 <script src="data/notes.js"></script>
 <script src="data/leave-data.js"></script>
 <script src="leave/leave.js"></script>
+<script src="data/market-data.js"></script>
+<script src="invest/invest.js"></script>
 <script>
 (function () {
   var G = window.GALLERY || { infographics: [], videos: [], fetch_status: null, built_at: "" };
@@ -347,7 +350,7 @@
       return { source_type: "free", source_id: "", source_title: (A ? A.name : arc) + " 인사이트 노트", source_url: "https://blog.naver.com/" + arc, quote: "" };
     }
     if (!vid && !day && el && el.classList.contains("fab")) {
-      var tab = (location.hash.replace(/^#/, "").split("/")[0]) || "info";
+      var tab = (location.hash.replace(/^#/, "").split("/")[0]) || "invest";
       if (tab === "info" && state.infoDate) day = state.infoDate;
     }
     if (vid) {
@@ -902,19 +905,25 @@
   }
 
   function route(keepScroll) {
-    var h = location.hash.replace(/^#/, ""), tab = h.split("/")[0] || "info", y = window.scrollY;
+    var h = location.hash.replace(/^#/, ""), tab = h.split("/")[0] || "invest", y = window.scrollY;
     document.querySelectorAll("nav a").forEach(function (a) { a.classList.toggle("on", a.getAttribute("data-tab") === tab); });
     var parts = h.split("/");
+    if (!h) history.replaceState(null, "", "#invest");
+    // info → invest: 시황 인포그래픽은 투자 탭 '종합' 안으로 옮겼다 (#info/날짜 → #invest/all/날짜)
+    if (tab === "info") { parts = ["invest", "all", parts[1] || ""]; tab = "invest"; history.replaceState(null, "", "#invest/all" + (parts[2] ? "/" + parts[2] : "")); }
+    document.body.classList.toggle("iv-on", tab === "invest");
+    if (tab !== "invest" && window.leaveInvest) window.leaveInvest();
     if (tab === "yt") {
       state.focus = parts[1] || "";
       if (state.focus && keepScroll !== true) { state.channel = "전체"; state.seen = "all"; state.q = ""; }
       renderYT();
     } else if (tab === "db") renderTable();
     else if (tab === "leave") { if (window.renderLeave) window.renderLeave(parts[1]); }
+    else if (tab === "invest") { if (window.renderInvest) window.renderInvest(parts[1], parts[2]); }
     else if (tab === "ideas") { if (keepScroll === true) renderIdeas(); else renderIdeas(parts[1] ? parts[1] : null, parts[1] ? decodeURIComponent(parts.slice(2).join("/")) : null); }
-    else renderInfo(parts[1]);
+    else if (window.renderInvest) { document.body.classList.add("iv-on"); window.renderInvest(); }
     var fab = document.getElementById("fab");
-    if (fab) fab.hidden = tab === "ideas" || tab === "leave";
+    if (fab) fab.hidden = tab === "ideas" || tab === "leave" || tab === "invest";
     if (tab === "yt" && state.focus && keepScroll !== true) {
       var card = document.getElementById("v-" + state.focus);
       if (card) { card.scrollIntoView({ block: "center" }); return; }

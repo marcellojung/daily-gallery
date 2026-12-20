@@ -25,3 +25,6 @@ archive/
 insights/
 # 앱에서 추가한 내 아이디어 (원본은 data/gallery.db)
 notes/ideas.md
+
+# 한국투자증권 앱키 (투자 탭 시세) — 절대 올리지 않기
+kis.env
