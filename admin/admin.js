@@ -131,6 +131,15 @@
     return '<section class="ad-card ad-wide" id="ad-run"><h3>바로 실행</h3><div class="ad-btns">' + b + "</div>" + msg +
       (kisOut ? '<details open><summary>한투 점검 결과</summary><pre class="ad-pre">' + esc(kisOut) + "</pre></details>" : "") + "</section>";
   }
+  function manualPanel() {
+    var b = native
+      ? '<button class="ad-btn primary' + (busy.manual ? " running" : "") + '" data-ad="manual-save"' + (busy.manual ? " disabled" : "") + '><span class="spin"></span>⬇ 다운로드</button>' +
+        '<button class="ad-btn" data-ad="manual-open">브라우저로 열기</button>'
+      : '<a class="ad-btn primary" href="docs/manual.html" download="데일리 갤러리 사용설명서.html">⬇ 다운로드</a><a class="ad-btn" href="docs/manual.html" target="_blank" rel="noopener">열기</a>';
+    return '<section class="ad-card ad-wide" id="ad-man"><h3>사용설명서 <small class="ad-muted">탭별 기능 · 차트 · 선물 미결제약정 · 설정 · 문제 해결을 간단히 정리한 HTML 한 장</small></h3>' +
+      '<div class="ad-btns">' + b + '</div>' + (manMsg ? '<div class="ad-muted">' + manMsg + "</div>" : "") + "</section>";
+  }
+  var manMsg = "";
   function paintRun() { var el = $("ad-run"); if (el) el.outerHTML = runPanel(); }
 
   function field(s) {
@@ -177,10 +186,10 @@
     var head = '<div class="ad-head"><h2>관리</h2><span class="ad-muted">' + (S ? "상태 " + when(S.now) : "") + (lastMsg ? ' · <span class="ad-bad">' + esc(lastMsg) + "</span>" : "") +
       '</span><span class="ad-sp"></span><button class="ad-btn" data-ad="status"' + (busy.status || !native ? " disabled" : "") + '><span class="spin"></span>↻ 상태 새로고침</button></div>';
     if (!native) {
-      main.innerHTML = '<div id="ad">' + head + '<div class="ad-empty">관리 탭은 맥 앱(데일리 갤러리)에서 동작해요.<br>브라우저에서는 <code>settings.json</code>을 직접 고치거나 터미널에서 <code>python3 scripts/admin.py</code>로 상태를 볼 수 있어요.</div></div>';
+      main.innerHTML = '<div id="ad">' + head + '<div class="ad-empty">관리 탭은 맥 앱(데일리 갤러리)에서 동작해요.<br>브라우저에서는 <code>settings.json</code>을 직접 고치거나 터미널에서 <code>python3 scripts/admin.py</code>로 상태를 볼 수 있어요.</div>' + manualPanel() + "</div>";
       return;
     }
-    main.innerHTML = '<div id="ad">' + head + statusCards() + runPanel() + settingsPanel() + channelsPanel() + logsPanel() + "</div>";
+    main.innerHTML = '<div id="ad">' + head + statusCards() + runPanel() + manualPanel() + settingsPanel() + channelsPanel() + logsPanel() + "</div>";
     window.scrollTo(0, y);
     var pre = $("ad-log-pre"); if (pre) pre.scrollTop = pre.scrollHeight;
   }
@@ -241,6 +250,14 @@
       if (w === "status") loadStatus();
       else if (w === "save") save();
       else if (w === "revert") { draft = {}; fieldErr = {}; paint(); }
+      else if (w === "manual-save" || w === "manual-open") {
+        if (w === "manual-save") { busy.manual = true; manMsg = ""; paint(); }
+        call({ op: "manual", how: w === "manual-save" ? "save" : "open" }, function (res) {
+          busy.manual = false;
+          manMsg = res.ok ? esc(res.message) + (res.path ? " · <code>" + esc(res.path.replace(/^\/Users\/[^/]+/, "~")) + "</code>" : "") : '<span class="ad-bad">' + esc(res.error || "실패했어요") + "</span>";
+          paint();
+        });
+      }
       else if (w === "logs") {
         var nm = $("ad-log-name"); logState.name = nm ? nm.value : logState.name; busy.logs = true; paint();
         call({ op: "logs", name: logState.name, lines: logState.lines }, function (res) { busy.logs = false; logState.text = res.ok ? res.text || "(비어 있어요)" : (res.error || "못 읽었어요"); paint(); });

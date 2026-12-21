@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>데일리 갤러리 사용설명서</title>
+<style>
+  :root { --bg: #1a0f1f; --p: #24162b; --p2: #2c1d33; --ln: #3a2742; --hi: #ffd1da; --up: #ff8fa3; --dn: #8f7aa8; --soft: #cbbfd3; --mute: #8c7b99; }
+  * { box-sizing: border-box; }
+  html { background: var(--bg); }
+  body { margin: 0 auto; max-width: 880px; padding: 40px 24px 80px; color: #f3ecf6; background: var(--bg);
+         font: 15px/1.7 "Noto Sans KR", "Apple SD Gothic Neo", -apple-system, sans-serif; }
+  header { border-bottom: 1px solid var(--ln); padding-bottom: 18px; margin-bottom: 8px; }
+  h1 { margin: 0; color: var(--hi); font-size: 28px; letter-spacing: -.01em; }
+  header p { margin: 6px 0 0; color: var(--soft); }
+  nav { display: flex; flex-wrap: wrap; gap: 6px; margin: 18px 0 6px; }
+  nav a { color: var(--soft); text-decoration: none; border: 1px solid var(--ln); border-radius: 999px; padding: 2px 12px; font-size: 13px; }
+  nav a:hover { border-color: var(--up); color: var(--up); }
+  h2 { color: var(--hi); font-size: 20px; margin: 38px 0 10px; padding-top: 6px; }
+  h3 { color: #fff; font-size: 16px; margin: 22px 0 6px; }
+  p { margin: 6px 0; }
+  ul { margin: 6px 0; padding-left: 20px; }
+  li { margin: 3px 0; }
+  b { color: #fff; }
+  code, kbd { font: 13px "SF Mono", Menlo, monospace; background: var(--p2); border: 1px solid var(--ln); border-radius: 6px; padding: 0 5px; color: var(--hi); }
+  kbd { color: #fff; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 14px; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--ln); vertical-align: top; }
+  th { color: var(--soft); font-weight: 500; background: var(--p); }
+  td:first-child { white-space: nowrap; color: #fff; font-weight: 600; }
+  .box { background: var(--p); border: 1px solid var(--ln); border-radius: 14px; padding: 12px 16px; margin: 10px 0; }
+  .tip { border-left: 3px solid var(--up); }
+  .up { color: var(--up); } .dn { color: var(--dn); }
+  .mute { color: var(--mute); font-size: 13px; }
+  .cd { display: inline-block; width: 9px; height: 14px; border-radius: 2px; vertical-align: -2px; }
+  footer { margin-top: 48px; color: var(--mute); font-size: 13px; border-top: 1px solid var(--ln); padding-top: 14px; }
+  @media print {
+    html, body { background: #fff; color: #222; }
+    h1, h2, b, td:first-child, h3 { color: #000; }
+    code, kbd { background: #f4f0f6; color: #6b3a5a; border-color: #ddd; }
+    th { background: #f4f0f6; color: #444; } .box { background: #faf7fb; border-color: #ddd; } nav { display: none; }
+    th, td { border-color: #ddd; } header { border-color: #ddd; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>데일리 갤러리 사용설명서</h1>
+  <p>투자 시세판, 유튜브·블로그 요약, 아이디어 노트, 플래너를 한 앱에서 보는 맥 앱이에요. 탭마다 무엇을 하는지만 간단히 적었어요.</p>
+  <nav>
+    <a href="#tabs">탭 한눈에</a><a href="#invest">투자</a><a href="#chart">종목 차트</a><a href="#oi">선물 미결제약정</a>
+    <a href="#feed">유튜브·블로그</a><a href="#admin">관리</a><a href="#auto">자동으로 하는 일</a><a href="#files">저장 위치</a><a href="#trouble">문제가 생기면</a>
+  </nav>
+</header>
+
+<h2 id="tabs">탭 한눈에</h2>
+<table>
+  <tr><th>탭</th><th>하는 일</th></tr>
+  <tr><td>투자</td><td>블룸버그 터미널처럼 보는 시세판. 종합 · 국내주식 · 해외주식 · 채권·원자재 · 가상자산 다섯 화면. 아침 시황 인포그래픽도 '종합' 안에 있어요.</td></tr>
+  <tr><td>유튜브·블로그</td><td>구독 채널의 새 영상과 구독 블로그 새 글의 요약. 봤어요 · ♡ 좋아요로 정리.</td></tr>
+  <tr><td>데이터 표</td><td>날마다 쌓이는 영상 기록을 표로 보고 정렬·필터.</td></tr>
+  <tr><td>내 아이디어</td><td>보다가 <b>＋ 아이디어</b>로 적어 둔 메모 모음. 진행 중/완료, 출처로 바로 이동.</td></tr>
+  <tr><td>플래너</td><td>육아휴직 플래너: 주간 체크, 할 일, 주간 인포그래픽.</td></tr>
+  <tr><td>관리</td><td>상태 보기, 바로 실행, 설정(주기·켜고 끄기), 로그, 이 설명서 내려받기.</td></tr>
+</table>
+<p class="mute">보이는 탭과 첫 화면은 관리 탭 설정에서 바꿀 수 있어요.</p>
+
+<h2 id="invest">투자 탭</h2>
+<h3>화면</h3>
+<ul>
+  <li><b>1 종합</b> — 세계 지수, 환율·금리·원자재·코인 요약, 시황 인포그래픽(‹ ›로 날짜 이동), 주요 뉴스, 관심종목 전체.</li>
+  <li><b>2 국내주식</b> — 코스피·코스닥·코스피200, 대형주 히트맵, 상승·하락 종목 수, 업종, 등락 상위, <b>국내 지수선물 미결제약정</b>, 관심종목, 뉴스.</li>
+  <li><b>3 해외주식</b> — 미국 지수, 대형주 히트맵, 아시아·유럽 지수, <b>미국 지수선물 미결제약정(CFTC)</b>, 관심종목, 뉴스.</li>
+  <li><b>4 채권·원자재</b> — 美 국채 금리 곡선, 한국 금리, 환율, 원자재, <b>금리·원자재·통화 선물 미결제약정(CFTC)</b>.</li>
+  <li><b>5 가상자산</b> — 업비트 원화 시장 전체. 히트맵은 <b>시가총액 / 거래대금</b> 버튼으로 기준을 바꿔요(기본 시가총액). 김치 프리미엄, 등락 상위.</li>
+</ul>
+<h3>키보드</h3>
+<p><kbd>1</kbd>~<kbd>5</kbd> 화면 전환 · <kbd>R</kbd> 지금 새로 받기 · <kbd>/</kbd> 명령줄 · <kbd>Esc</kbd> 창 닫기</p>
+<h3>관심종목</h3>
+<ul>
+  <li>각 화면의 <b>＋ 추가</b> 칸이나 명령줄에 <b>한글 이름</b>(삼성전자, 엔비디아, 비트코인)이나 코드를 치면 후보가 떠요. 고르면 알맞은 관심종목(국내·해외·가상자산)에 들어가요.</li>
+  <li>종목 상세 창의 ☆ 버튼으로도 넣고 뺄 수 있어요.</li>
+</ul>
+<h3>시세는 어디서, 얼마나 자주</h3>
+<ul>
+  <li>한국투자증권 Open API(조회만) → 업비트(코인) → 일부만 Yahoo. 뉴스는 Google 뉴스.</li>
+  <li>투자 탭을 보는 동안 <b>1분마다</b>(관리 탭에서 바꿀 수 있음). 뉴스는 5분마다.</li>
+  <li>한투 키는 앱 폴더의 <code>kis.env</code>에 넣어요(<code>kis.env.example</code> 참고). 이 파일은 git에 올라가지 않아요.</li>
+</ul>
+
+<h2 id="chart">종목 차트 (상세 창)</h2>
+<p>표나 히트맵에서 종목을 누르면 상세 창이 열려요.</p>
+<div class="box">
+  <p><b>기간</b> — <b>1일</b>(오늘 5분봉) · <b>1주</b>(30분봉, 코인은 1시간봉) · <b>1달</b>(일봉)</p>
+  <p><b>모양</b> — <b>캔들</b>(기본) · <b>선</b>. 고른 모양은 기억해요.</p>
+  <p>캔들: <span class="cd" style="background:#ff8fa3"></span> 오른 봉(종가 ≥ 시가) · <span class="cd" style="background:#a48fc4"></span> 내린 봉. 몸통은 시가~종가, 꼬리는 고가~저가. 봉에 마우스를 올리면 시·고·저·종이 나와요.</p>
+  <p>점선은 기준값이에요. 1일은 <b>전일 종가</b>, 1주·1달은 <b>기간 시작가</b>. 오른쪽 글자는 현재가·고가·저가예요.</p>
+</div>
+<ul>
+  <li>1주·1달과 캔들은 <b>누를 때만</b> 받아 와요. 1분 갱신에는 영향이 없고, 받은 차트는 잠시(1일 1분, 1주·1달 5분) 다시 받지 않아요.</li>
+  <li>해외지수·환율·금리·원자재는 한투가 지난 며칠의 분봉을 주지 않아서 1주도 <b>일봉</b>이에요. 금리처럼 일중 봉이 없는 종목은 1일 캔들 대신 선으로 보여 줘요.</li>
+  <li>버튼 옆에 그 기간의 등락률(금리는 bp)이 나와요.</li>
+</ul>
+
+<h2 id="oi">선물 미결제약정</h2>
+<p>아직 청산되지 않은 선물 계약 수예요. 가격과 함께 보면 새 돈이 들어오는지(미결제 증가) 빠지는지(감소) 가늠할 수 있어요.</p>
+<table>
+  <tr><th>어디</th><th>무엇</th><th>어떻게 모으나</th></tr>
+  <tr><td>국내주식</td><td>코스피200 선물 · 미니 코스피200 · 코스닥150 선물. 전체 월물 합계와 근월물.</td>
+      <td>한투는 지난 날짜의 미결제를 주지 않아서, 앱이 <b>장중 5분마다</b> 기록해 쌓아요. 처음엔 하루치라 근월물의 '전일 대비'로 전날 값 하나를 채우고, 날이 갈수록 추이가 길어져요.</td></tr>
+  <tr><td>해외주식</td><td>S&amp;P500 · 나스닥100 · 다우 E-mini, VIX 선물</td><td rowspan="2">미국 CFTC 주간 보고(화요일 기준, 금요일 발표)를 한투에서 <b>12시간마다</b> 받아요. 막대 = 전체 미결제, 선 = 투기(비상업) 매수−매도. 최근 26주.</td></tr>
+  <tr><td>채권·원자재</td><td>美 10년물 국채, WTI, 금, 유로·엔 선물</td></tr>
+</table>
+<p>막대 색: <span class="up">장밋빛</span> = 전보다 늘어남, <span class="dn">보라</span> = 줄어듦.</p>
+
+<h2 id="feed">유튜브·블로그 · 데이터 표 · 내 아이디어 · 플래너</h2>
+<ul>
+  <li><b>유튜브·블로그</b> — 새 글 / 봤어요 / 좋아요 / 전체 칸. 채널 필터, 검색, 태그 클릭. 요약은 맥의 Claude Code가 만들어요(자막이 있으면 자막으로).</li>
+  <li><b>데이터 표</b> — 날짜별 현황, 열 클릭 정렬, 체크로 봤음 표시.</li>
+  <li><b>내 아이디어</b> — 오른쪽 아래 <b>＋ 아이디어</b>, 카드나 인포그래픽 위 버튼, 체크포인트 옆 <b>＋ 담기</b>로 모여요.</li>
+  <li><b>플래너</b> — 위쪽 '기간 설정'에서 휴직 시작·어린이집·복직일을 정해요.</li>
+</ul>
+
+<h2 id="admin">관리 탭</h2>
+<ul>
+  <li><b>상태</b> — 마지막·다음 수집, 요약 도구, 시세 받은 시각과 못 받은 종목, 저장 공간.</li>
+  <li><b>바로 실행</b> — 새 영상 확인·요약, 실패한 것 다시 수집, 자막 다시 받기, 페이지 다시 만들기, 시세 지금 받기, 한투 점검, 종목 이름 목록 새로 만들기.</li>
+  <li><b>설정</b> — 자동 수집 켜기·시각, 재시도, 수집 범위, 자막, 블로그 보관, 시세·뉴스 주기, 데이터 출처(한투·업비트·Yahoo) 켜고 끄기, 보이는 탭·첫 화면. 저장하면 <code>settings.json</code>에 들어가요.</li>
+  <li><b>로그</b> — 수집·시세·예약 실행 기록을 바로 확인.</li>
+  <li><b>사용설명서</b> — 이 문서를 다운로드 폴더에 저장하거나 브라우저로 열어요.</li>
+</ul>
+
+<h2 id="auto">자동으로 하는 일</h2>
+<ul>
+  <li>정해진 시각(관리 탭 '자동 수집 시각', 기본 08:00 · 16:30)에 새 영상·블로그 글을 모아 요약하고 페이지를 새로 만들어요. 맥이 잠들어 놓치면 깨어난 뒤 따라잡아요.</li>
+  <li>수집이 실패하면 간격을 두고 몇 번 다시 시도해요(관리 탭에서 횟수·간격).</li>
+  <li>투자 시세는 투자 탭을 볼 때만 받아요('탭 밖에서도 갱신'을 켜면 다른 탭에서도).</li>
+</ul>
+
+<h2 id="files">저장 위치 (앱 폴더 안)</h2>
+<table>
+  <tr><th>파일</th><th>내용</th></tr>
+  <tr><td><code>data/gallery.db</code></td><td>영상·요약·봤어요·좋아요·아이디어·플래너 (SQLite)</td></tr>
+  <tr><td><code>data/market.db</code></td><td>선물 미결제약정 기록 — 국내 장중 기록, CFTC 주간 자료 (SQLite)</td></tr>
+  <tr><td><code>data/*.json</code></td><td>시세·차트·토큰 같은 잠깐 쓰는 캐시. 지워도 다시 받아요.</td></tr>
+  <tr><td><code>settings.json</code></td><td>관리 탭 설정</td></tr>
+  <tr><td><code>watchlist.json</code></td><td>관심종목 (kr / us / fx / cr)</td></tr>
+  <tr><td><code>kis.env</code></td><td>한투 앱키 (git에 안 올라감, 남에게 보내지 마세요)</td></tr>
+</table>
+<p class="mute">SQLite 파일은 'DB Browser for SQLite' 같은 도구로 열어 볼 수 있어요.</p>
+
+<h2 id="trouble">문제가 생기면</h2>
+<div class="box tip">
+  <p><b>시세가 안 바뀌어요</b> — 상태줄의 마지막 받은 시각을 보세요. "앱이 답하지 않아요"가 나오면 앱을 완전히 종료(<kbd>⌘Q</kbd>)하고 다시 여세요.</p>
+  <p><b>한투 시세가 안 들어와요</b> — 관리 탭 → 바로 실행 → <b>한투 점검</b>. 키·토큰·종목 코드를 하나씩 확인해 줘요.</p>
+  <p><b>미결제약정이 비어 있어요</b> — 한투 키가 있어야 해요. 국내는 장중에 기록이 쌓이고, CFTC는 한투 계정에서 해외선물 시세를 쓸 수 있어야 받아져요(관리 탭 로그의 <code>market.log</code>에 이유가 남아요).</p>
+  <p><b>캔들 대신 선이 보여요</b> — 그 종목·기간에 봉 자료가 없을 때예요(금리 1일 등). '선'과 똑같은 값이에요.</p>
+  <p><b>요약이 안 돼요</b> — 맥 터미널에서 <code>claude</code>를 한 번 실행해 로그인했는지 확인하세요. 안 되면 영상은 '요약 대기'로 남았다가 다음 업데이트 때 다시 해요.</p>
+  <p><b>새 기능이 안 보여요</b> — 화면은 <kbd>⌘R</kbd>로 새로고침. 앱 자체가 바뀐 경우엔 <code>앱 만들기.command</code>로 다시 빌드.</p>
+</div>
+
+<footer>데일리 갤러리 · 이 설명서는 앱 폴더의 <code>docs/manual.html</code>이에요. 2026년 12월 21일 기준.</footer>
+</body>
+</html>

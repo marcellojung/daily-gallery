@@ -68,6 +68,8 @@ AI가 암호의 기반인 수학 문제를 풀기 시작했다는 정황이 나�
 - 주기: 앱에서 투자 탭을 보고 있는 동안 1분마다(한투). 뉴스는 5분, Yahoo로 받는 몇 종목은 3분마다(429를 받으면 15분 쉼). **R**로 바로 받기(15초 안에는 다시 받지 않음). 브라우저로 열면 파일만 1분마다 다시 읽어요.
 - 키보드: **1~5** 화면 전환, **R** 새로고침, **/** 명령줄. 명령줄·관심종목 칸에 한글 이름이나 코드를 치면 아래에 후보가 떠요(↑↓·Enter). 이름 목록은 한투 종목 마스터(코스피·코스닥·나스닥·뉴욕·아멕스)와 업비트 마켓 목록으로 일주일에 한 번 `data/market-names.js`에 만들어요(`python3 scripts/market.py names`).
 - 관심종목: 각 화면의 '＋ 추가' 칸 또는 상세 창의 ☆. `watchlist.json`을 직접 고쳐도 됨(kr / us / fx / cr). 터미널: `python3 scripts/market.py add kr 삼성전자`.
+- 종목 상세: **1일 · 1주 · 1달** × **캔들 / 선**(기본 캔들). 1주·1달·캔들은 누를 때만 받아 와요(`python3 scripts/market.py chart 005930.KS 1w`).
+- 선물 미결제약정: 국내 지수선물(코스피200·미니·코스닥150)은 한투 전광판 값을 장중 5분마다 `data/market.db`에 쌓아 추이를 만들고, 미국 선물은 CFTC 주간 자료(한투, 12시간마다). 확인: `python3 scripts/market.py oi`.
 - 히트맵 종목·업종·비중: `scripts/market.py`의 `BASKET_KR`·`BASKET_US`.
 - 한국 국고채 금리: 한투 키가 있으면 한투에서. 한투 없이 쓰려면 [한국은행 ECOS](https://ecos.bok.or.kr/api/) 인증키를 `settings.json`의 `"ecos_api_key"`에.
 - 색: 아침 시황 인포그래픽과 같은 톤 — 상승 로즈 · 하락 더스크(보라).
@@ -84,6 +86,7 @@ python3 scripts/market.py remove us NVDA
 - 스크립트(`update.py`, `market.py`, `fetch_blogs`, `blog_archive`)와 앱(자동 수집 launchd 시각)이 여기서 읽어요. 화면용 몇 가지는 `data/settings.js`로 옮겨 적어요.
 - 자동 수집 시각이나 켜짐을 바꾸면 앱이 launchd 예약을 바로 다시 등록해요. 메뉴의 '자동 업데이트' 토글도 같은 설정을 바꿔요.
 - 터미널: `python3 scripts/admin.py` (상태 요약), 앱은 `{action: "admin"}` → `scripts/admin.py --json`.
+- 사용설명서: `docs/manual.html`. 관리 탭의 '사용설명서' 칸에서 다운로드 폴더로 저장하거나 브라우저로 열어요.
 
 ## 맥 앱
 
@@ -114,6 +117,16 @@ python3 scripts/market.py remove us NVDA
 자막 요청에는 브라우저의 유튜브 로그인 정보를 써서 요청 제한(429)을 줄입니다. `settings.json`의 `youtube_cookies_browser`로 정해요: `auto`(기본), `off`, 또는 `chrome`·`safari`·`whale` 등. Chrome 계열은 처음에 키체인 접근을 묻는 창이 뜰 수 있어요('항상 허용'). Safari는 앱(또는 python3)에 '전체 디스크 접근' 권한이 있어야 읽혀요.
 
 요약은 맥의 Claude Code로 합니다(Pro/Max 구독 로그인). 설치 후 터미널에서 `claude`를 한 번 실행해 로그인하세요. Claude Code가 없으면 영상은 '요약 대기'로 남고 Claude 예약 작업이 처리합니다.
+
+## 투자 기록 (data/market.db)
+
+선물 미결제약정처럼 날마다 쌓이는 것만 SQLite에 둡니다(`scripts/marketdb.py`). 시세·차트 캐시는 `data/*.json`.
+
+| 표 | 내용 |
+|---|---|
+| `kr_oi` | 국내 지수선물: 상품·날짜·시각별 미결제 합계, 근월물 미결제·코드·가격 |
+| `cot` | CFTC 주간: 상품·날짜별 미결제 합계, 투기 매수·매도, 헤지 매수·매도 |
+| `meta` | 마지막으로 받은 시각 |
 
 ## 데이터베이스 (data/gallery.db)
 

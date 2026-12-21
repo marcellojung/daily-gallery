@@ -241,3 +241,34 @@ body.iv-on .bar { max-width: 1440px; }
 #iv-sug .sg span + em { margin-left: 0; }
 #iv-sug .sg b + small + em { margin-left: auto; }
 #iv-sug .sgh { color: #8c7b99; font-size: 11px; padding: 4px 10px 2px; border-top: 1px solid #3a2742; margin-top: 4px; }
+
+/* 히트맵 기준 전환 (가상자산) */
+#iv .seg { display: inline-flex; background: var(--deep); border: 1px solid var(--ln); border-radius: 999px; padding: 2px; margin-right: 8px; }
+#iv .seg button { border: 0; background: transparent; color: var(--soft); font: 12px "Noto Sans KR", sans-serif; padding: 2px 10px; border-radius: 999px; cursor: pointer; }
+#iv .seg button.on { background: var(--up); color: #1a0f1f; font-weight: 700; }
+#iv .seg button:disabled { opacity: .4; cursor: default; }
+
+/* 상세 창 기간 버튼 (1일·1주·1달) */
+#iv-dt .rg { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+#iv-dt .rgi .mt { color: #8c7b99; }
+#iv-dt .seg { display: inline-flex; background: #1f1225; border: 1px solid #3a2742; border-radius: 999px; padding: 2px; }
+#iv-dt .seg button { border: 0; background: transparent; color: #cbbfd3; font: 12px "Noto Sans KR", sans-serif; padding: 3px 14px; border-radius: 999px; cursor: pointer; }
+#iv-dt .seg button.on { background: #ff8fa3; color: #1a0f1f; font-weight: 700; }
+#iv-dt .rgi { font-size: 12.5px; color: #cbbfd3; }
+#iv-dt .rgi b { font: 600 13px "Inter Tight", -apple-system, sans-serif; }
+#iv-dt #iv-dtc { min-height: 120px; }
+#iv-dt .rgw { margin: 0; padding: 48px 0; text-align: center; color: #8c7b99; font-size: 13px; }
+
+/* 선물 미결제약정 */
+#iv .oig { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+#iv .oicard { background: var(--deep); border: 1px solid var(--ln); border-radius: 14px; padding: 10px 12px 8px; }
+#iv .oih { display: flex; flex-direction: column; gap: 1px; }
+#iv .oih b { color: var(--hi); font-size: 13.5px; }
+#iv .oih small { color: #8c7b99; font-size: 11.5px; }
+#iv .oiv { margin: 4px 0 2px; font-size: 20px; font-weight: 700; color: #fff; }
+#iv .oiv small { font-size: 11px; color: var(--soft); font-weight: 400; margin-left: 3px; }
+#iv .oiv .num + .num { font-size: 13px; font-weight: 600; }
+#iv .oic { display: block; width: 100%; height: auto; }
+#iv .oil { font-size: 10.5px; color: #8c7b99; display: flex; align-items: center; gap: 4px; }
+#iv .oil i { display: inline-block; width: 10px; height: 8px; border-radius: 2px; }
+#iv .oil i.b { background: #ff8fa3; opacity: .75; } #iv .oil i.l { height: 2px; background: #ffd1da; margin-left: 6px; }

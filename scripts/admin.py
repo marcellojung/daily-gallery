@@ -18,6 +18,7 @@ import os
 import plistlib
 import shutil
 import sqlite3
+import subprocess
 import sys
 import time
 from datetime import datetime, timedelta
@@ -260,6 +261,35 @@ def run(what):
     return {"ok": False, "error": "알 수 없는 실행"}
 
 
+MANUAL = os.path.join(ROOT, "docs", "manual.html")
+MANUAL_NAME = "데일리 갤러리 사용설명서.html"
+
+
+def manual(how):
+    """사용설명서: save = 다운로드 폴더에 복사(같은 이름이면 새 내용으로 바꿈), open = 기본 브라우저로 열기"""
+    if not os.path.exists(MANUAL):
+        return {"ok": False, "error": "docs/manual.html이 없어요"}
+    if how == "open":
+        try:
+            subprocess.run(["/usr/bin/open", MANUAL], check=False, timeout=10)
+        except (OSError, subprocess.SubprocessError) as e:
+            return {"ok": False, "error": "열지 못했어요: %s" % e}
+        return {"ok": True, "message": "기본 브라우저로 열었어요"}
+    dest_dir = os.path.expanduser("~/Downloads")
+    if not os.path.isdir(dest_dir):
+        return {"ok": False, "error": "다운로드 폴더를 찾지 못했어요"}
+    dest = os.path.join(dest_dir, MANUAL_NAME)
+    try:
+        shutil.copyfile(MANUAL, dest)
+    except OSError as e:
+        return {"ok": False, "error": "다운로드 폴더에 쓰지 못했어요 (%s) — 맥 설정 › 개인정보 보호 › 파일 및 폴더에서 허용해 주세요" % e.strerror}
+    try:
+        subprocess.run(["/usr/bin/open", "-R", dest], check=False, timeout=10)  # Finder에서 보여 주기
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return {"ok": True, "message": "다운로드 폴더에 저장했어요", "path": dest}
+
+
 def handle(req):
     op = req.get("op") or "status"
     if op == "status":
@@ -268,6 +298,8 @@ def handle(req):
         return save(req.get("values") or {})
     if op == "logs":
         return logs(req.get("name"), req.get("lines"))
+    if op == "manual":
+        return manual(req.get("how") or "save")
     if op == "run":
         r = run(req.get("what"))
         r["status"] = status()
