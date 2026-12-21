@@ -750,3 +750,263 @@ def derive_fx(quotes):
     make("DX-Y.NYB", "달러인덱스", lambda e, j, gb, ca, se, ch: 50.14348112 * e ** -0.576 * j ** 0.136 * gb ** -0.119 * ca ** 0.091 * se ** 0.042 * ch ** 0.036,
          [eur, g("JPY=X"), g("_GBP"), g("_CAD"), g("_SEK"), g("_CHF")])
     return out
+
+
+# ---------------------------------------------------------------- 기간 차트 (상세 창의 1일 캔들·1주·1달) — 누를 때만 부른다
+# 점 하나 = (epoch, 시가, 고가, 저가, 종가). 시가·고가·저가가 없으면 종가로 채움.
+WEEK_CACHE = os.path.join(DATA_DIR, "kis-week-ohlc.json")
+
+
+def _bar(t, o, h, l, c):
+    c = _num(c)
+    if not t or c is None:
+        return None
+    o, h, l = _num(o), _num(h), _num(l)
+    o = c if o is None or o <= 0 else o
+    h = max(x for x in (h, o, c) if x is not None and x > 0)
+    l = min(x for x in (l, o, c) if x is not None and x > 0)
+    return (int(t), o, h, l, c)
+
+
+def _first(r, *names):
+    for n in names:
+        if r.get(n) not in (None, ""):
+            return r.get(n)
+    return None
+
+
+def bucket(bars, sec):
+    """1분봉 등을 sec초 봉으로 묶음"""
+    out = {}
+    for b in sorted(x for x in bars if x):
+        key = b[0] // sec
+        if key not in out:
+            out[key] = [key * sec, b[1], b[2], b[3], b[4]]
+        else:
+            o = out[key]
+            o[2], o[3], o[4] = max(o[2], b[2]), min(o[3], b[3]), b[4]
+    return [tuple(out[k]) for k in sorted(out)]
+
+
+def _recent_weekdays(n=7):
+    d = now_kst().date()
+    out = []
+    while len(out) < n:
+        if d.weekday() < 5:
+            out.append(d)
+        d -= timedelta(days=1)
+    return out
+
+
+def kr_stock_day(k, code, ds):
+    """국내 종목 하루치 1분봉 (주식일별분봉조회, 120개씩 최대 4번)"""
+    seen, bars, cursor = set(), [], "153000"
+    for _ in range(4):
+        try:
+            dd, _ = k.get("/uapi/domestic-stock/v1/quotations/inquire-time-dailychartprice", "FHKST03010230",
+                          {"FID_COND_MRKT_DIV_CODE": "J", "FID_INPUT_ISCD": code, "FID_INPUT_HOUR_1": cursor,
+                           "FID_INPUT_DATE_1": ds, "FID_PW_DATA_INCU_YN": "N", "FID_FAKE_TICK_INCU_YN": ""})
+        except Exception:  # noqa: BLE001
+            break
+        rows = [r for r in (dd.get("output2") or []) if r.get("stck_bsop_date") == ds]
+        if not rows:
+            break
+        oldest = "235959"
+        for r in rows:
+            hm = str(r.get("stck_cntg_hour") or "").zfill(6)
+            if hm in seen:
+                continue
+            seen.add(hm)
+            b = _bar(_epoch_kst(ds, hm), r.get("stck_oprc"), r.get("stck_hgpr"), r.get("stck_lwpr"), r.get("stck_prpr"))
+            if b:
+                bars.append(b)
+                oldest = min(oldest, hm)
+        if oldest <= "090000" or oldest == "235959":
+            break
+        cursor = (datetime.strptime(oldest, "%H%M%S") - timedelta(minutes=1)).strftime("%H%M%S")
+    return bars
+
+
+def kr_stock_today(k, code):
+    for d in _recent_weekdays(4):  # 장 시작 전·휴일이면 가장 최근 거래일
+        bars = kr_stock_day(k, code, d.strftime("%Y%m%d"))
+        if bars:
+            return bucket(bars, 300)
+    return []
+
+
+def kr_stock_week(k, code, days=5):
+    """국내 종목 최근 5거래일 30분봉. 지난 날은 파일에 저장해 다시 받지 않음."""
+    from common import save_json
+    cache = load_json(WEEK_CACHE, {}) or {}
+    today = now_kst().strftime("%Y%m%d")
+    pts, got = [], 0
+    for d in _recent_weekdays(8):
+        if got >= days:
+            break
+        ds = d.strftime("%Y%m%d")
+        key = code + ":" + ds
+        if key in cache and ds != today:
+            day_pts = [tuple(x) for x in cache[key]]
+        else:
+            day_pts = bucket(kr_stock_day(k, code, ds), 1800)
+            if ds != today and day_pts:
+                cache[key] = [list(x) for x in day_pts]
+        if day_pts:
+            got += 1
+            pts += day_pts
+    cut = (now_kst() - timedelta(days=12)).strftime("%Y%m%d")
+    save_json(WEEK_CACHE, {kk: v for kk, v in cache.items() if kk.split(":")[-1] >= cut})
+    return sorted(pts)
+
+
+def kr_stock_daily(k, code, days=45):
+    end = now_kst()
+    d, _ = k.get("/uapi/domestic-stock/v1/quotations/inquire-daily-itemchartprice", "FHKST03010100",
+                 {"FID_COND_MRKT_DIV_CODE": "J", "FID_INPUT_ISCD": code, "FID_INPUT_DATE_1": (end - timedelta(days=days)).strftime("%Y%m%d"),
+                  "FID_INPUT_DATE_2": end.strftime("%Y%m%d"), "FID_PERIOD_DIV_CODE": "D", "FID_ORG_ADJ_PRC": "0"})
+    out = [_bar(_epoch_kst(r.get("stck_bsop_date"), "153000"), r.get("stck_oprc"), r.get("stck_hgpr"), r.get("stck_lwpr"), r.get("stck_clpr"))
+           for r in (d.get("output2") or []) if r.get("stck_bsop_date")]
+    return sorted(b for b in out if b)
+
+
+def kr_index_minutes(k, code, sec):
+    """업종 분봉 (sec초 간격, 과거 포함)"""
+    d, _ = k.get("/uapi/domestic-stock/v1/quotations/inquire-time-indexchartprice", "FHKUP03500200",
+                 {"FID_COND_MRKT_DIV_CODE": "U", "FID_ETC_CLS_CODE": "0", "FID_INPUT_ISCD": code, "FID_INPUT_HOUR_1": str(sec), "FID_PW_DATA_INCU_YN": "Y"})
+    out = [_bar(_epoch_kst(r.get("stck_bsop_date"), str(r.get("stck_cntg_hour") or "").zfill(6)),
+                r.get("bstp_nmix_oprc"), r.get("bstp_nmix_hgpr"), r.get("bstp_nmix_lwpr"), r.get("bstp_nmix_prpr")) for r in (d.get("output2") or [])]
+    return sorted(b for b in out if b)
+
+
+def _last_days(bars, n):
+    days = sorted(set(datetime.fromtimestamp(b[0], KST).strftime("%Y%m%d") for b in bars))[-n:]
+    return [b for b in bars if datetime.fromtimestamp(b[0], KST).strftime("%Y%m%d") in days]
+
+
+def kr_index_today(k, code):
+    return _last_days(kr_index_minutes(k, code, 300), 1)
+
+
+def kr_index_week(k, code):
+    return _last_days(kr_index_minutes(k, code, 1800), 5)
+
+
+def kr_index_daily(k, code, days=45):
+    end = now_kst()
+    d, _ = k.get("/uapi/domestic-stock/v1/quotations/inquire-daily-indexchartprice", "FHKUP03500100",
+                 {"FID_COND_MRKT_DIV_CODE": "U", "FID_INPUT_ISCD": code, "FID_INPUT_DATE_1": (end - timedelta(days=days)).strftime("%Y%m%d"),
+                  "FID_INPUT_DATE_2": end.strftime("%Y%m%d"), "FID_PERIOD_DIV_CODE": "D"})
+    out = [_bar(_epoch_kst(r.get("stck_bsop_date"), "153000"), r.get("bstp_nmix_oprc"), r.get("bstp_nmix_hgpr"), r.get("bstp_nmix_lwpr"), r.get("bstp_nmix_prpr"))
+           for r in (d.get("output2") or []) if r.get("stck_bsop_date")]
+    return sorted(b for b in out if b)
+
+
+def us_bars(k, excd, symb, nmin, days):
+    """미국 종목 분봉 120개 → 최근 days 거래일"""
+    d, _ = k.get("/uapi/overseas-price/v1/quotations/inquire-time-itemchartprice", "HHDFS76950200",
+                 {"AUTH": "", "EXCD": excd, "SYMB": symb, "NMIN": str(nmin), "PINC": "1", "NEXT": "", "NREC": "120", "FILL": "", "KEYB": ""})
+    rows = d.get("output2") or []
+    keep = set(sorted(set(str(r.get("xymd") or "") for r in rows))[-days:])
+    out = [_bar(_epoch_kst(r.get("kymd"), str(r.get("khms") or "").zfill(6)), r.get("open"), r.get("high"), r.get("low"), r.get("last"))
+           for r in rows if str(r.get("xymd") or "") in keep]
+    return sorted(b for b in out if b)
+
+
+def us_daily(k, excd, symb):
+    d, _ = k.get("/uapi/overseas-price/v1/quotations/dailyprice", "HHDFS76240000",
+                 {"AUTH": "", "EXCD": excd, "SYMB": symb, "GUBN": "0", "BYMD": "", "MODP": "1"})
+    out = [_bar(_epoch_kst(r.get("xymd"), "060000"), r.get("open"), r.get("high"), r.get("low"), r.get("clos")) for r in (d.get("output2") or [])]
+    return sorted(b for b in out if b)[-23:]
+
+
+def _div_for(cls, code):
+    return (load_json(DIV_FILE, {}) or {}).get(code) or DIV_OF.get(cls, ["N"])[0]
+
+
+def overseas_today(k, cls, code):
+    """해외지수·환율 오늘 분봉 → 5분 캔들 (금리·원자재는 분봉이 없어 빈 목록)"""
+    div = _div_for(cls, code)
+    if div not in ("N", "X"):
+        return []
+    d, _ = k.get("/uapi/overseas-price/v1/quotations/inquire-time-indexchartprice", "FHKST03030200",
+                 {"FID_COND_MRKT_DIV_CODE": div, "FID_INPUT_ISCD": code, "FID_HOUR_CLS_CODE": "0", "FID_PW_DATA_INCU_YN": "N"})
+    rows = d.get("output2") or []
+    out = [_bar(_epoch_kst(r.get("stck_bsop_date"), str(r.get("stck_cntg_hour") or "").zfill(6)),
+                _first(r, "optn_oprc", "ovrs_nmix_oprc", "ovrs_prod_oprc"), _first(r, "optn_hgpr", "ovrs_nmix_hgpr", "ovrs_prod_hgpr"),
+                _first(r, "optn_lwpr", "ovrs_nmix_lwpr", "ovrs_prod_lwpr"), _first(r, "optn_prpr", "ovrs_nmix_prpr")) for r in rows]
+    return bucket(_last_days(sorted(b for b in out if b), 1), 300)
+
+
+def overseas_daily(k, cls, code, days=45):
+    today = now_kst()
+    d, _ = k.get("/uapi/overseas-price/v1/quotations/inquire-daily-chartprice", "FHKST03030100",
+                 {"FID_COND_MRKT_DIV_CODE": _div_for(cls, code), "FID_INPUT_ISCD": code, "FID_PERIOD_DIV_CODE": "D",
+                  "FID_INPUT_DATE_1": (today - timedelta(days=days)).strftime("%Y%m%d"), "FID_INPUT_DATE_2": today.strftime("%Y%m%d")})
+    out = [_bar(_epoch_kst(r.get("stck_bsop_date"), "070000"), _first(r, "ovrs_nmix_oprc", "ovrs_prod_oprc"), _first(r, "ovrs_nmix_hgpr", "ovrs_prod_hgpr"),
+                _first(r, "ovrs_nmix_lwpr", "ovrs_prod_lwpr"), r.get("ovrs_nmix_prpr")) for r in (d.get("output2") or [])]
+    return sorted(b for b in out if b)
+
+
+# ---------------------------------------------------------------- 선물 미결제약정
+KR_FUT = [("K200", "", "코스피200 선물"), ("MINI", "MKI", "미니 코스피200 선물"), ("KQ150", "KQI", "코스닥150 선물")]
+COT_PRODS = [("ES", "S&P500 E-mini", "us"), ("NQ", "나스닥100 E-mini", "us"), ("YM", "다우 E-mini", "us"), ("VX", "VIX 선물", "us"),
+             ("ZN", "미 10년물 국채", "fx"), ("CL", "WTI 원유", "fx"), ("GC", "금", "fx"), ("6E", "유로 FX", "fx"), ("6J", "엔 FX", "fx")]
+
+
+def kr_futures_oi(k):
+    """국내 지수선물 전광판(월물별) → 상품별 미결제 합계·근월물. 한 상품에 한 번 부름."""
+    out = []
+    for pid, cls, name in KR_FUT:
+        try:
+            d, _ = k.get("/uapi/domestic-futureoption/v1/quotations/display-board-futures", "FHPIF05030200",
+                         {"FID_COND_MRKT_DIV_CODE": "F", "FID_COND_SCR_DIV_CODE": "20503", "FID_COND_MRKT_CLS_CODE": cls})
+        except Exception as e:  # noqa: BLE001
+            out.append({"id": pid, "name": name, "error": str(e)[:120]})
+            continue
+        rows = [r for r in (d.get("output") or d.get("output1") or []) if _num(r.get("hts_otst_stpl_qty")) is not None]
+        rows = [r for r in rows if "SP" not in str(r.get("hts_kor_isnm") or "") and "스프레드" not in str(r.get("hts_kor_isnm") or "")]
+        if not rows:
+            out.append({"id": pid, "name": name, "error": "자료 없음"})
+            continue
+        rows.sort(key=lambda r: _num(r.get("hts_rmnn_dynu")) if _num(r.get("hts_rmnn_dynu")) is not None else 9999)
+        f = rows[0]
+        out.append({"id": pid, "name": name, "total": int(sum(_num(r.get("hts_otst_stpl_qty")) or 0 for r in rows)),
+                    "front": {"code": f.get("futs_shrn_iscd"), "name": f.get("hts_kor_isnm"), "oi": int(_num(f.get("hts_otst_stpl_qty")) or 0),
+                              "price": _num(f.get("futs_prpr")), "chp": _num(f.get("futs_prdy_ctrt")), "days": _num(f.get("hts_rmnn_dynu"))},
+                    "months": len(rows)})
+    return out
+
+
+def front_oi_change(k, code):
+    """근월물 미결제 전일 대비 (선물옵션 시세)"""
+    d, _ = k.get("/uapi/domestic-futureoption/v1/quotations/inquire-price", "FHMIF10000000",
+                 {"FID_COND_MRKT_DIV_CODE": "F", "FID_INPUT_ISCD": code})
+    o = d.get("output1") or {}
+    return _num(o.get("hts_otst_stpl_qty")), _num(o.get("otst_stpl_qty_icdc"))
+
+
+def cot_history(k, prod, pages=2):
+    """CFTC 주간 미결제약정(투자자별) — 해외선물 미결제추이. 최근 주부터."""
+    rows, cts, cont = [], "", ""
+    for _ in range(pages):
+        d, nxt = k.get("/uapi/overseas-futureoption/v1/quotations/investor-unpd-trend", "HHDDB95030000",
+                       {"PROD_ISCD": prod, "BSOP_DATE": now_kst().strftime("%Y%m%d"), "UPMU_GUBUN": "0", "CTS_KEY": cts}, cont)
+        part = d.get("output2") or []
+        if isinstance(part, dict):
+            part = [part]
+        rows += part
+        cts = str((d.get("output1") or {}).get("cts_key") or "").strip() if isinstance(d.get("output1"), dict) else ""
+        if nxt not in ("M", "F") or not part:
+            break
+        cont = "N"
+    out = {}
+    for r in rows:
+        ds = str(r.get("bsop_date") or "")
+        oi = _num(r.get("hts_otst_smtn"))
+        if len(ds) != 8 or oi is None:
+            continue
+        g = lambda n: int(_num(r.get(n)) or 0)  # noqa: E731
+        out[ds] = {"oi": int(oi), "spec_l": g("bidp_spec"), "spec_s": g("askp_spec"), "spread": g("spread_spec"),
+                   "hedge_l": g("bidp_hedge"), "hedge_s": g("askp_hedge")}
+    return out

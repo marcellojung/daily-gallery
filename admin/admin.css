@@ -65,3 +65,4 @@
 #ad .ad-tbl td { padding: 6px 8px; border-bottom: 1px solid var(--line); }
 #ad .ad-tbl tr:last-child td { border-bottom: 0; }
 #ad-logs h3 select { font-size: 13px; }
+#ad a.ad-btn { text-decoration: none; }

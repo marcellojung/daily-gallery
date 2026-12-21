@@ -34,6 +34,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import DATA_DIR, INFOGRAPHIC_DIR, KST, ROOT, load_json, now_kst, save_json  # noqa: E402
 import common  # noqa: E402
 import kis  # noqa: E402
+import marketdb  # noqa: E402
 
 OUT_JS = os.path.join(DATA_DIR, "market-data.js")
 CACHE = os.path.join(DATA_DIR, "market-cache.json")
@@ -330,6 +331,32 @@ def _upbit_candles(q):
     q["rs"], q["re"] = rs, rs + 86400
 
 
+# 시가총액: 업비트에는 없어서 CoinGecko(무료, 키 없음)에서 유통량을 1시간에 한 번 받아 업비트 가격과 곱한다
+COINGECKO = "https://api.coingecko.com/api/v3/coins/markets?vs_currency=krw&order=market_cap_desc&per_page=250&page=1"
+CG_CACHE = os.path.join(DATA_DIR, "coingecko-mcap.json")
+STABLES = {"USDT", "USDC", "DAI", "USDE", "USDS", "FDUSD", "TUSD", "PYUSD", "USD1", "USDD", "BUSD", "USDP", "GUSD", "FRAX", "RLUSD", "EURC"}
+
+
+def coin_mcaps():
+    """{심볼: {supply, mcap, rank, name}} — 같은 심볼이 여럿이면 시가총액이 가장 큰 것"""
+    c = load_json(CG_CACHE, None)
+    if c and time.time() - c.get("_at", 0) < 3600:
+        return c["rows"], c["_at"]
+    try:
+        rows = json.loads(curl(COINGECKO, timeout=15))
+        out = {}
+        for r in rows if isinstance(rows, list) else []:
+            sym = str(r.get("symbol") or "").upper()
+            if sym and sym not in out and r.get("market_cap"):
+                out[sym] = {"supply": r.get("circulating_supply"), "mcap": r.get("market_cap"), "rank": r.get("market_cap_rank"), "name": r.get("name")}
+        if out:
+            save_json(CG_CACHE, {"_at": time.time(), "rows": out})
+            return out, time.time()
+    except Exception as e:  # noqa: BLE001
+        log("coingecko 실패: %s" % str(e)[:100])
+    return (c or {}).get("rows") or {}, (c or {}).get("_at")
+
+
 def fetch_upbit(syms, detail=(), usdkrw=None):
     """업비트 원화 마켓 전체 시세(100개씩 2~3번) + 김치 프리미엄 + 주요·관심 코인 5분봉.
     돌려주는 것: (시세, 오류, 가상자산 요약)"""
@@ -350,7 +377,17 @@ def fetch_upbit(syms, detail=(), usdkrw=None):
             allq[r["market"]] = _upbit_q(r, names.get(r["market"], ""))
     ranked = sorted(allq.values(), key=lambda q: -(q.get("tv") or 0))
     top = [q["s"] for q in ranked[:CRYPTO_TOP]]
-    for s in set(top) | want:
+    # 시가총액 = CoinGecko 유통량 × 업비트 원화 가격 (유통량이 없으면 CoinGecko 시가총액)
+    mc, mc_at = coin_mcaps()
+    for sym_, q in allq.items():
+        coin = sym_.split("-", 1)[1]
+        m = mc.get(coin)
+        if m and coin not in STABLES:
+            q["mcap"] = round(m["supply"] * q["p"]) if m.get("supply") else m.get("mcap")
+            q["mrank"] = m.get("rank")
+    by_mcap = sorted([q for q in allq.values() if q.get("mcap")], key=lambda q: -q["mcap"])
+    top_mcap = [q["s"] for q in by_mcap[:CRYPTO_TOP]]
+    for s in set(top) | set(top_mcap) | want:
         if s in allq:
             quotes[s] = allq[s]
         elif s in want:
@@ -378,8 +415,8 @@ def fetch_upbit(syms, detail=(), usdkrw=None):
         kimchi.append({"s": "KRW-USDT", "n": "테더(USDT)", "krw": usdt["p"], "usd": 1.0, "prem": round((usdt["p"] / usdkrw - 1) * 100, 2)})
     up = sum(1 for q in allq.values() if (q.get("chp") or 0) > 0.05)
     dn = sum(1 for q in allq.values() if (q.get("chp") or 0) < -0.05)
-    movers = sorted([q for q in ranked[:100] if q.get("chp") is not None], key=lambda q: -q["chp"])
-    summary = {"top": top, "count": len(allq), "up": up, "down": dn, "flat": len(allq) - up - dn, "usdkrw": usdkrw,
+    movers = sorted([q for q in ranked[:100] if q.get("chp") is not None and q["s"].split("-", 1)[1] not in STABLES], key=lambda q: -q["chp"])
+    summary = {"top": top, "top_mcap": top_mcap, "mcap_at": mc_at, "mcap_total": sum(q["mcap"] for q in by_mcap), "count": len(allq), "up": up, "down": dn, "flat": len(allq) - up - dn, "usdkrw": usdkrw,
                "gainers": [[q["s"], q["yn"], q["chp"]] for q in movers[:6]],
                "losers": [[q["s"], q["yn"], q["chp"]] for q in movers[::-1][:6]],
                "kimchi": kimchi, "tv_total": sum((q.get("tv") or 0) for q in allq.values())}
@@ -743,6 +780,54 @@ def kis_fetch(k, syms, watch):
     return quotes, breadth, rates, errors, codes
 
 
+def update_oi(k, force=False):
+    """선물 미결제약정: 국내는 장중 5분마다 쌓고, CFTC(미국)는 12시간마다. 반환: 이번에 부른 수"""
+    n = 0
+    c = marketdb.connect()
+    try:
+        if force or marketdb.kr_due(c):
+            items = kis.kr_futures_oi(k)
+            n += len(kis.KR_FUT)
+            prev = {}
+            for it in items:
+                code = (it.get("front") or {}).get("code")
+                if code:
+                    try:
+                        oi, d = kis.front_oi_change(k, code)
+                        n += 1
+                        if oi is not None and d is not None:
+                            prev[it["id"]] = (oi - d, code)
+                    except Exception:  # noqa: BLE001
+                        pass
+            if any(not it.get("error") for it in items):
+                marketdb.save_kr(c, items, prev)
+            else:
+                log("국내 미결제 실패: %s" % "; ".join("%s %s" % (it["id"], it.get("error")) for it in items))
+        if force or marketdb.cot_due(c):
+            errs = []
+            for prod, _nm, _mk in kis.COT_PRODS:
+                try:
+                    marketdb.save_cot(c, prod, kis.cot_history(k, prod))
+                except Exception as e:  # noqa: BLE001
+                    errs.append("%s: %s" % (prod, str(e)[:80]))
+                n += 1
+            marketdb.mark_cot(c, "; ".join(errs[:3]) + (" 외 %d" % (len(errs) - 3) if len(errs) > 3 else "") if errs else "")
+    finally:
+        c.close()
+    return n
+
+
+def oi_view():
+    try:
+        c = marketdb.connect()
+        try:
+            return marketdb.build(c, [(p, nm) for p, _cls, nm in kis.KR_FUT], kis.COT_PRODS)
+        finally:
+            c.close()
+    except Exception as e:  # noqa: BLE001
+        return {"kr": [], "cot": [], "error": str(e)[:160]}
+
+
 def refresh(watch=None):
     cfg = apply_settings()
     watch = watch or load_watch()
@@ -763,6 +848,11 @@ def refresh(watch=None):
             kinfo["count"] = len(kq)
         except Exception as e:  # noqa: BLE001
             kinfo["error"] = str(e)[:200]
+        if not kinfo["error"]:
+            try:
+                update_oi(k)
+            except Exception as e:  # noqa: BLE001
+                log("미결제약정 실패: %s" % e)
         kinfo["calls"] = k.calls
     try:
         build_names()
@@ -825,7 +915,7 @@ def refresh(watch=None):
         "yahoo": {"pause_until": ys.get("pause_until", 0), "last_error": ys.get("last_error", "")},
         "crypto": crypto or (old.get("crypto") if SRC["upbit"] else None),
         "settings": {"period_sec": cfg["market_period_sec"], "background": cfg["market_background"], "sources": dict(SRC)},
-        "brief": read_brief(), "kr_rates": kr_rates, "config": config(watch), "kis": kinfo, "kr_breadth": breadth,
+        "brief": read_brief(), "kr_rates": kr_rates, "oi": oi_view(), "config": config(watch), "kis": kinfo, "kr_breadth": breadth,
         "source": ("한국투자증권 Open API" + (" + Yahoo" if any(q.get("src") == "yahoo" for q in quotes.values()) else "") if kinfo["count"]
                    else "Yahoo Finance(지연 시세 포함)") + " · 업비트 · Google 뉴스",
     }
@@ -928,6 +1018,152 @@ def watch_remove(market, symbol):
     return data
 
 
+# ---------------------------------------------------------------- 기간 차트 (상세 창 1일 캔들·1주·1달, 누를 때만)
+# 점 = [epoch, 시가, 고가, 저가, 종가]
+CHART_CACHE = os.path.join(DATA_DIR, "chart-cache.json")
+CHART_TTL = {"1d": 60, "1w": 300, "1m": 3600}
+KIND_OF = {"1d": "5m", "1w": "30m", "1m": "1d"}
+
+
+def _yahoo_chart(sym, rng):
+    ra, iv = {"1d": ("1d", "5m"), "1w": ("5d", "30m"), "1m": ("1mo", "1d")}[rng]
+    url = "https://query1.finance.yahoo.com/v8/finance/chart/%s?range=%s&interval=%s" % (quote(sym, safe=""), ra, iv)
+    r = (json.loads(curl(url)).get("chart") or {}).get("result") or []
+    if not r:
+        raise RuntimeError("Yahoo 차트 없음")
+    ts = r[0].get("timestamp") or []
+    qd = (((r[0].get("indicators") or {}).get("quote") or [{}])[0] or {})
+    cl = qd.get("close") or []
+    scale = 0.1 if sym in YIELD_SYMBOLS and cl and (cl[-1] or 0) > 20 else 1
+    col = lambda n, i: (qd.get(n) or [None] * len(ts))[i] if i < len(qd.get(n) or []) else None  # noqa: E731
+    out = []
+    for i, t in enumerate(ts):
+        b = kis._bar(t, *[(None if col(n, i) is None else col(n, i) * scale) for n in ("open", "high", "low", "close")])
+        if b:
+            out.append(b)
+    return out, iv, "yahoo"
+
+
+def _upbit_chart(sym, rng):
+    if rng == "1d":
+        url = "https://api.upbit.com/v1/candles/minutes/5?market=%s&count=200" % sym
+    elif rng == "1w":
+        url = "https://api.upbit.com/v1/candles/minutes/60?market=%s&count=168" % sym
+    else:
+        url = "https://api.upbit.com/v1/candles/days?market=%s&count=31" % sym
+    out = []
+    for c in json.loads(curl(url)):
+        try:
+            t = int(datetime.strptime(c["candle_date_time_kst"][:16], "%Y-%m-%dT%H:%M").replace(tzinfo=KST).timestamp())
+        except (KeyError, ValueError, TypeError):
+            continue
+        b = kis._bar(t, c.get("opening_price"), c.get("high_price"), c.get("low_price"), c.get("trade_price"))
+        if b:
+            out.append(b)
+    out.sort()
+    if rng == "1d":  # 업비트 일봉 기준(09시)부터
+        start = int(datetime.combine(now_kst().date(), datetime.min.time()).replace(tzinfo=KST).timestamp()) + 9 * 3600
+        if time.time() < start:
+            start -= 86400
+        out = [b for b in out if b[0] >= start]
+    return out, {"1d": "5m", "1w": "1h", "1m": "1d"}[rng], "upbit"
+
+
+def _ratio(a_bars, b_bars, mul_):
+    """두 환율 일봉으로 교차 환율 (종가만)"""
+    a = dict((datetime.fromtimestamp(x[0], KST).date(), x[4]) for x in a_bars)
+    b = dict((datetime.fromtimestamp(x[0], KST).date(), x[4]) for x in b_bars)
+    out = []
+    for d in sorted(set(a) & set(b)):
+        if b[d]:
+            v = a[d] * b[d] if mul_ else a[d] / b[d]
+            out.append((int(datetime(d.year, d.month, d.day, 7, tzinfo=KST).timestamp()), v, v, v, v))
+    return out
+
+
+def _kis_chart(k, sym, rng):
+    if sym in kis.KR_INDEX:
+        code = kis.KR_INDEX[sym]
+        if rng in ("1d", "1w"):
+            try:
+                pts = kis.kr_index_today(k, code) if rng == "1d" else kis.kr_index_week(k, code)
+                if len(pts) >= (2 if rng == "1d" else 10):
+                    return pts, KIND_OF[rng]
+            except Exception:  # noqa: BLE001
+                pass
+            if rng == "1d":
+                return None, None
+            return kis.kr_index_daily(k, code)[-6:], "1d"
+        return kis.kr_index_daily(k, code)[-23:], "1d"
+    if re.match(r"^\d{6}\.(KS|KQ)$", sym):
+        c = sym[:6]
+        if rng == "1d":
+            return kis.kr_stock_today(k, c), "5m"
+        return (kis.kr_stock_week(k, c), "30m") if rng == "1w" else (kis.kr_stock_daily(k, c)[-23:], "1d")
+    cs = kis.resolve_codes(kis.load_master())
+    if sym in cs:
+        cls, code = cs[sym][0], cs[sym][1]
+        if rng == "1d":
+            pts = kis.overseas_today(k, cls, code)
+            return (pts, "5m") if len(pts) >= 2 else (None, None)
+        pts = kis.overseas_daily(k, cls, code)
+        return pts[-6:] if rng == "1w" else pts[-23:], "1d"
+    if sym in ("EURKRW=X", "CNYKRW=X"):  # 한투 환율로 계산 (종가 선)
+        if rng == "1d":
+            return None, None
+        pts = _ratio(kis.overseas_daily(k, "X", cs["KRW=X"][1]), kis.overseas_daily(k, "X", cs["EURUSD=X" if sym == "EURKRW=X" else "_CNY"][1]), sym == "EURKRW=X")
+        return pts[-6:] if rng == "1w" else pts[-23:], "1d"
+    not_stock = kis.OVERSEAS_IDS | kis.DERIVED_IDS | NO_YAHOO | set(x[0] for x in FX + CRYPTO)
+    if US_RE.match(sym) and sym not in not_stock and not sym.startswith("^") and "=" not in sym:
+        ex = (load_json(kis.EXCD_FILE, {}) or {}).get(sym)
+        if not ex or not isinstance(ex, list):
+            kis.us_stocks(k, [sym])
+            ex = (load_json(kis.EXCD_FILE, {}) or {}).get(sym)
+        if ex and isinstance(ex, list):
+            if rng == "1d":
+                return kis.us_bars(k, ex[0], ex[1], 5, 1), "5m"
+            return (kis.us_bars(k, ex[0], ex[1], 30, 5), "30m") if rng == "1w" else (kis.us_daily(k, ex[0], ex[1]), "1d")
+    return None, None
+
+
+def get_chart(sym, rng):
+    if rng not in CHART_TTL:
+        raise ValueError("기간은 1d / 1w / 1m")
+    if not SYMBOL_RE.match(sym or ""):
+        raise ValueError("심볼을 확인해 주세요")
+    cache = load_json(CHART_CACHE, {}) or {}
+    key = sym + "|" + rng
+    c = cache.get(key)
+    if c and c.get("v") == 2 and time.time() - c.get("at", 0) < CHART_TTL[rng]:
+        return c
+    pts, kind, src, err = None, None, None, ""
+    try:
+        if UPBIT_RE.match(sym):
+            pts, kind, src = _upbit_chart(sym, rng)
+        else:
+            key_, secret, _ = kis.credentials() if SRC["kis"] else ("", "", "")
+            if key_:
+                pts, kind = _kis_chart(kis.Kis(key_, secret), sym, rng)
+                src = "kis" if pts else None
+    except Exception as e:  # noqa: BLE001
+        err = str(e)[:140]
+    if not pts and sym not in NO_YAHOO and not UPBIT_RE.match(sym) and SRC["yahoo"]:
+        try:
+            pts, kind, src = _yahoo_chart(sym, rng)
+        except Exception as e:  # noqa: BLE001
+            err = err or str(e)[:140]
+    if not pts:
+        if c and c.get("v") == 2:
+            return dict(c, stale=True)
+        raise RuntimeError("차트 자료를 받지 못했어요" + (" · " + err if err else ""))
+    res = {"v": 2, "at": time.time(), "sym": sym, "range": rng, "kind": kind, "src": src,
+           "points": [[int(b[0])] + [round(float(x), 6) for x in b[1:5]] for b in pts if b and b[0]]}
+    cache = {kk: v for kk, v in cache.items() if time.time() - v.get("at", 0) < 86400}
+    cache[key] = res
+    save_json(CHART_CACHE, cache)
+    return res
+
+
 class Lock:
     def __enter__(self):
         os.makedirs(DATA_DIR, exist_ok=True)
@@ -953,6 +1189,8 @@ class Lock:
 def handle(req):
     op = req.get("op") or "refresh"
     apply_settings()
+    if op == "chart":  # 시세 갱신을 기다리지 않게 잠금 밖에서
+        return {"ok": True, "chart": get_chart(str(req.get("symbol", "")), str(req.get("range", "")))}
     with Lock():
         cache = load_json(CACHE, None)
         age = time.time() - (cache or {}).get("fetched_at", 0)
@@ -1021,6 +1259,26 @@ def main(argv):
     args = [a for a in argv if not a.startswith("-")]
     if args and args[0] == "kis-check":
         return kis_check()
+    if args and args[0] == "chart" and len(args) >= 3:
+        apply_settings()
+        c = get_chart(args[1], args[2])
+        print("%s %s: %d점 (%s, %s)" % (args[1], args[2], len(c["points"]), c["kind"], c["src"]))
+        return 0
+    if args and args[0] == "oi":
+        apply_settings()
+        key, secret, _ = kis.credentials()
+        if not key:
+            print("한투 키가 없어요")
+            return 1
+        print("부른 수:", update_oi(kis.Kis(key, secret), force=True))
+        v = oi_view()
+        for x in v["kr"]:
+            print("%-6s %s 합계 %s 근월물 %s(%s) 전일 대비 %s" % (x["id"], x["date"], x["total"], x["front"], x["front_code"], x["d_total"]))
+        for x in v["cot"]:
+            print("%-3s %s 미결제 %s 투기 순매수 %s (%d주)" % (x["prod"], x["date"], x["oi"], x["net"], len(x["rows"])))
+        if v.get("cot_error"):
+            print("CFTC 오류:", v["cot_error"])
+        return 0
     if args and args[0] == "names":
         rows = build_names(force=True)
         print("이름 목록 %d개 → data/market-names.js" % len(rows))

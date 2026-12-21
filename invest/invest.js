@@ -155,27 +155,36 @@
 
   // ---------------------------------------------------------------- 가상자산 (업비트)
   function tvFmt(v) { if (v == null) return "—"; if (v >= 1e12) return (v / 1e12).toFixed(2) + "조"; if (v >= 1e8) return Math.round(v / 1e8).toLocaleString("en-US") + "억"; return Math.round(v / 1e4).toLocaleString("en-US") + "만"; }
+  // 가상자산 히트맵 기준: 시가총액(기본) / 거래대금 — 이 브라우저에 기억
+  var hmBy = "mcap";
+  try { hmBy = localStorage.getItem("dailyGallery.cryptoHm") || "mcap"; } catch (e) {}
   function viewCR() {
-    var C = (M && M.crypto) || {}, top = (C.top || []).filter(Q);
-    var basket = top.map(function (s) { var q = Q(s); return [s, nm(s), "업비트 거래대금 상위 " + top.length, Math.pow(q.tv || 1, 0.5)]; });
+    var C = (M && M.crypto) || {}, top = (C.top || []).filter(Q), topM = (C.top_mcap || []).filter(Q);
+    var by = hmBy === "mcap" && topM.length ? "mcap" : "tv";
+    var list = by === "mcap" ? topM : top;
+    // 칸 넓이는 제곱근으로 줄임(비트코인 하나가 화면을 다 덮지 않게)
+    var basket = list.map(function (s) { var q = Q(s); return [s, nm(s), (by === "mcap" ? "시가총액 상위 " : "24시간 거래대금 상위 ") + list.length, Math.pow((by === "mcap" ? q.mcap : q.tv) || 1, 0.5)]; });
+    var hmEx = '<span class="seg">' + [["mcap", "시가총액"], ["tv", "거래대금"]].map(function (o) {
+      return '<button data-hm-by="' + o[0] + '" class="' + (by === o[0] ? "on" : "") + '"' + (o[0] === "mcap" && !topM.length ? ' disabled title="시가총액을 아직 못 받았어요(CoinGecko)"' : "") + ">" + o[1] + "</button>";
+    }).join("") + "</span>" + legend();
     var kim = (C.kimchi || []).length ? '<table class="q"><tr><th>코인</th><th>업비트(원)</th><th>해외(USDT)</th><th>프리미엄</th></tr>' + C.kimchi.map(function (k) {
       return '<tr data-sym="' + esc(k.s) + '"><td class="nmc">' + esc(k.n) + '</td><td class="n">' + fmt(k.krw, k.krw >= 100 ? 0 : 2) + '</td><td class="n">' + (k.s === "KRW-USDT" ? "환율 " + fmt(C.usdkrw, 1) : fmt(k.usd, k.usd >= 100 ? 2 : 4)) +
         '</td><td class="n"><span class="chp ' + cls(k.prem) + '">' + pct(k.prem) + "</span></td></tr>";
     }).join("") + '</table><div class="ivnote" style="padding:6px 10px 0">업비트 원화 가격 ÷ (업비트 USDT 마켓 가격 × 원/달러 환율) − 1. 테더는 원/달러 환율과 비교.</div>'
       : '<div class="empty-s">김치 프리미엄을 계산하지 못했어요 (원/달러 환율 필요)</div>';
     var t = (C.up || 0) + (C.flat || 0) + (C.down || 0) || 1;
-    var brd = C.count ? '<div class="ivnote" style="padding:0">업비트 원화 마켓 ' + C.count + "개 · 상승 <b class=\"up\">" + C.up + "</b> · 보합 " + C.flat + " · 하락 <b class=\"dn\">" + C.down + "</b> · 24시간 거래대금 " + tvFmt(C.tv_total) + "</div>" +
+    var brd = C.count ? '<div class="ivnote" style="padding:0">업비트 원화 마켓 ' + C.count + "개 · 상승 <b class=\"up\">" + C.up + "</b> · 보합 " + C.flat + " · 하락 <b class=\"dn\">" + C.down + "</b> · 24시간 거래대금 " + tvFmt(C.tv_total) + (C.mcap_total ? " · 시가총액 합계 " + tvFmt(C.mcap_total) : "") + "</div>" +
       '<div class="breadth"><div style="width:' + (C.up / t * 100) + "%;background:" + UP + '">' + (C.up ? "▲" + C.up : "") + '</div><div style="width:' + (C.flat / t * 100) + '%;background:#4a3654"></div><div style="width:' + (C.down / t * 100) + "%;background:" + DN + '">' + (C.down ? "▼" + C.down : "") + "</div></div>" : "";
     var mvt = function (arr) { return '<table class="q">' + (arr || []).slice(0, 5).map(function (x) { return '<tr data-sym="' + esc(x[0]) + '"><td class="nmc">' + esc(x[1]) + '</td><td class="n ' + cls(x[2]) + '">' + pct(x[2]) + "</td></tr>"; }).join("") + "</table>"; };
     var mov = '<div class="mv"><div><h4>상승 상위</h4>' + mvt(C.gainers) + "</div><div><h4>하락 상위</h4>" + mvt(C.losers) + '</div></div><div class="ivnote" style="padding:6px 10px 0">거래대금 상위 100개 중 · 등락은 오늘 09시 기준</div>';
-    var vol = '<table class="q"><tr><th>#</th><th style="text-align:left">코인</th><th>현재가</th><th>등락률</th><th>24h 거래대금</th></tr>' + top.slice(0, 15).map(function (s, i) {
+    var vol = '<table class="q"><tr><th>#</th><th style="text-align:left">코인</th><th>현재가</th><th>등락률</th><th>시가총액</th><th>24h 거래대금</th></tr>' + list.slice(0, 15).map(function (s, i) {
       var q = Q(s); return '<tr data-sym="' + esc(s) + '"><td class="n" style="color:#8c7b99">' + (i + 1) + '</td><td class="nmc" style="text-align:left">' + esc(nm(s)) + "<small>" + esc(s.replace("KRW-", "")) + '</small></td><td class="n">' + price(s) +
-        '</td><td class="n"><span class="chp ' + cls(q.chp) + '">' + pct(q.chp) + '</span></td><td class="n">' + tvFmt(q.tv) + "</td></tr>";
+        '</td><td class="n"><span class="chp ' + cls(q.chp) + '">' + pct(q.chp) + '</span></td><td class="n">' + (q.mcap ? tvFmt(q.mcap) : "—") + '</td><td class="n">' + tvFmt(q.tv) + "</td></tr>";
     }).join("") + "</table>";
     return '<div class="grid">' + cfg("crypto").map(function (x) { return '<div class="c3">' + indexCard(x[0], 320, 130) + "</div>"; }).join("") +
-      (basket.length ? panel("HMAP", "업비트 히트맵 · 칸 크기 = 24시간 거래대금", heatmap(basket, "cr"), { cls: "c8 hmp", np: true, ex: legend() }) : panel("HMAP", "업비트 히트맵", '<div class="empty-s">업비트 시세를 아직 받지 못했어요</div>', { cls: "c8" })) +
+      (basket.length ? panel("HMAP", "가상자산 히트맵 · 칸 크기 = " + (by === "mcap" ? "시가총액" : "24시간 거래대금") + " (제곱근)", heatmap(basket, "cr"), { cls: "c8 hmp", np: true, ex: hmEx }) : panel("HMAP", "업비트 히트맵", '<div class="empty-s">업비트 시세를 아직 받지 못했어요</div>', { cls: "c8" })) +
       '<div class="c4 stack">' + panel("KIMP", "김치 프리미엄", kim, { np: true }) + panel("BRD", "업비트 전체 상승·하락", brd || '<div class="empty-s">—</div>') + panel("MOV", "등락 상위", mov) + "</div>" +
-      watchPanel(["cr"], "c7") + panel("VOL", "거래대금 상위", vol, { cls: "c5", np: true, ex: "업비트 원화" }) +
+      watchPanel(["cr"], "c7") + panel("VOL", (by === "mcap" ? "시가총액" : "거래대금") + " 상위", vol, { cls: "c5", np: true, ex: by === "mcap" ? "시총 = CoinGecko 유통량 × 업비트 가격" : "업비트 원화" }) +
       newsPanel("cr", 12, "NWS", "가상자산 뉴스", "c12") + "</div>";
   }
 
@@ -333,6 +342,95 @@
     }
     return '<svg viewBox="0 0 ' + W + " " + H + '" font-family="Inter Tight, -apple-system, Noto Sans KR, sans-serif">' + g + area +
       '<polyline fill="none" stroke="' + c + '" stroke-width="1.6" points="' + pts.join(" ") + '"/>' + last + labels + tl + "</svg>";
+  }
+  // 기간 차트(1주·1달): 시작값 점선, 고가·저가, 날짜 눈금. 쉬는 시간(밤·주말)은 건너뛰고 칸을 이어 그림
+  function periodChart(sym, ch, W, H) {
+    var pts = (ch && ch.points) || [];
+    if (pts.length < 2) return '<svg viewBox="0 0 ' + W + " " + H + '"><text x="' + W / 2 + '" y="' + H / 2 + '" fill="#8c7b99" font-size="12" text-anchor="middle">이 기간 차트 자료가 없어요</text></svg>';
+    var m = mul(sym), sp = pts.map(function (x) { return x[x.length - 1] * m; }), ts = pts.map(function (x) { return x[0]; }), n = sp.length;
+    var L = 4, R = 88, T = 10, B = 18, base = pts[0][1] * m, lo = Math.min.apply(null, sp), hi = Math.max.apply(null, sp);
+    lo = Math.min(lo, base); hi = Math.max(hi, base);
+    var padv = (hi - lo) * 0.08 || Math.abs(hi) * 0.01 || 1; lo -= padv; hi += padv;
+    var X = function (i) { return L + i / (n - 1) * (W - L - R); };
+    var Y = function (v) { return T + (hi - v) / (hi - lo) * (H - T - B); };
+    var c = col(sp[n - 1] - base), d = decOf(sym, sp[n - 1]);
+    var line = sp.map(function (v, i) { return X(i).toFixed(1) + "," + Y(v).toFixed(1); });
+    var yb = Y(base);
+    var g = "";
+    for (var k = 0; k <= 4; k++) { var yy = T + k * (H - T - B) / 4; g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="#33233c"/>'; }
+    // 날짜가 바뀌는 곳에 세로 줄과 날짜 (일봉은 4~5개만)
+    var day = function (t) { try { return new Date(t * 1000).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric" }); } catch (e) { return ""; } };
+    var marks = [], prev = "";
+    ts.forEach(function (t, i) { var dd = day(t); if (dd !== prev) { marks.push([i, dd]); prev = dd; } });
+    if (ch.kind === "1d" || marks.length > 8) { var step = Math.ceil(n / 5); marks = []; for (var i = 0; i < n; i += step) marks.push([i, day(ts[i])]); }
+    var lastX = -1e9;
+    marks = marks.filter(function (mk) { var x = X(mk[0]); if (x - lastX < 46) return false; lastX = x; return true; });
+    var tl = marks.map(function (mk, j) {
+      var x = X(mk[0]), anchor = j === 0 && mk[0] === 0 ? "start" : "middle";
+      return (mk[0] > 0 && ch.kind !== "1d" ? '<line x1="' + x.toFixed(1) + '" x2="' + x.toFixed(1) + '" y1="' + T + '" y2="' + (H - B) + '" stroke="#3a2742" stroke-dasharray="2 3"/>' : "") +
+        '<text x="' + Math.min(x, W - R - 14).toFixed(1) + '" y="' + (H - 4) + '" fill="#8c7b99" font-size="10.5" text-anchor="' + anchor + '">' + esc(mk[1]) + "</text>";
+    }).join("");
+    var mx = sp.indexOf(Math.max.apply(null, sp)), mn = sp.indexOf(Math.min.apply(null, sp));
+    var lab = [{ y: Y(sp[n - 1]), t: fmt(sp[n - 1], d), c: c, b: 1 }, { y: yb, t: "시작 " + fmt(base, d), c: "#a08fae" }];
+    if (mx !== 0 && mx !== n - 1) lab.push({ y: Y(sp[mx]), t: "고 " + fmt(sp[mx], d), c: "#cbbfd3" });
+    if (mn !== 0 && mn !== n - 1) lab.push({ y: Y(sp[mn]), t: "저 " + fmt(sp[mn], d), c: "#cbbfd3" });
+    lab.sort(function (a, b) { return a.y - b.y; });
+    for (var li = 0; li < lab.length; li++) lab[li].y = Math.max(lab[li].y, T + 4, li ? lab[li - 1].y + 12 : -1e9);
+    var over = lab[lab.length - 1].y - (H - B + 2);
+    if (over > 0) lab.forEach(function (l) { l.y -= over; });
+    var area = '<polygon points="' + X(0).toFixed(1) + "," + yb.toFixed(1) + " " + line.join(" ") + " " + X(n - 1).toFixed(1) + "," + yb.toFixed(1) + '" fill="' + c + '" opacity=".13"/>';
+    return '<svg viewBox="0 0 ' + W + " " + H + '" font-family="Inter Tight, -apple-system, Noto Sans KR, sans-serif">' + g + tl + area +
+      '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + yb.toFixed(1) + '" y2="' + yb.toFixed(1) + '" stroke="#a08fae" stroke-dasharray="3 3"/>' +
+      '<polyline fill="none" stroke="' + c + '" stroke-width="1.6" points="' + line.join(" ") + '"/>' +
+      '<circle cx="' + X(n - 1).toFixed(1) + '" cy="' + Y(sp[n - 1]).toFixed(1) + '" r="3" fill="' + c + '"/>' +
+      lab.map(function (l) { return '<text x="' + (W - R + 5) + '" y="' + (l.y + 4).toFixed(1) + '" fill="' + l.c + '" font-size="10.5"' + (l.b ? ' font-weight="700"' : "") + ">" + esc(l.t) + "</text>"; }).join("") + "</svg>";
+  }
+  // 캔들 차트: 몸통 = 시가~종가(오르면 장밋빛, 내리면 보라), 꼬리 = 고가~저가. 기준선 = 1일은 전일 종가, 1주·1달은 기간 시작가
+  function candleChart(sym, ch, W, H, pc) {
+    var pts = ((ch && ch.points) || []).filter(function (p) { return p.length >= 5; });
+    if (pts.length < 2) return '<svg viewBox="0 0 ' + W + " " + H + '"><text x="' + W / 2 + '" y="' + H / 2 + '" fill="#8c7b99" font-size="12" text-anchor="middle">캔들 자료가 없어요</text></svg>';
+    var m = mul(sym), n = pts.length;
+    var O = pts.map(function (p) { return p[1] * m; }), Hh = pts.map(function (p) { return p[2] * m; }), Lw = pts.map(function (p) { return p[3] * m; }), C = pts.map(function (p) { return p[4] * m; });
+    var base = pc != null ? pc * m : O[0], baseName = pc != null ? "전일 " : "시작 ";
+    var L = 4, R = 88, T = 10, B = 18;
+    var lo = Math.min(Math.min.apply(null, Lw), base), hi = Math.max(Math.max.apply(null, Hh), base);
+    var padv = (hi - lo) * 0.06 || Math.abs(hi) * 0.01 || 1; lo -= padv; hi += padv;
+    var slot = (W - L - R) / n, bw = Math.max(1, Math.min(14, slot * 0.66));
+    var X = function (i) { return L + slot * i + slot / 2; };
+    var Y = function (v) { return T + (hi - v) / (hi - lo) * (H - T - B); };
+    var d = decOf(sym, C[n - 1]), g = "";
+    for (var k = 0; k <= 4; k++) { var yy = T + k * (H - T - B) / 4; g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="#33233c"/>'; }
+    var intraday = ch.kind && /m$/.test(ch.kind) && ch.range === "1d";
+    var lab0 = function (t) { try { return new Date(t * 1000).toLocaleString("ko-KR", intraday ? { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", hour12: false } : { timeZone: "Asia/Seoul", month: "numeric", day: "numeric" }); } catch (e) { return ""; } };
+    // 눈금: 1일은 시각, 그 밖엔 날짜가 바뀌는 곳 (가까우면 건너뜀)
+    var marks = [], prev = "", lastX = -1e9;
+    pts.forEach(function (p, i) {
+      var key = intraday ? new Date(p[0] * 1000).getUTCHours() : lab0(p[0]);
+      if (key !== prev) { prev = key; if (X(i) - lastX >= 52) { marks.push(i); lastX = X(i); } }
+    });
+    var tl = marks.map(function (i) {
+      return (i > 0 && ch.kind !== "1d" ? '<line x1="' + (X(i) - slot / 2).toFixed(1) + '" x2="' + (X(i) - slot / 2).toFixed(1) + '" y1="' + T + '" y2="' + (H - B) + '" stroke="#3a2742" stroke-dasharray="2 3"/>' : "") +
+        '<text x="' + Math.max(L, Math.min(X(i), W - R - 16)).toFixed(1) + '" y="' + (H - 4) + '" fill="#8c7b99" font-size="10.5" text-anchor="' + (i === 0 ? "start" : "middle") + '">' + esc(lab0(pts[i][0])) + "</text>";
+    }).join("");
+    var body = "";
+    for (var i = 0; i < n; i++) {
+      var up = C[i] >= O[i], cc = up ? "#ff8fa3" : "#a48fc4", x = X(i);
+      var y1 = Y(Math.max(O[i], C[i])), y2 = Y(Math.min(O[i], C[i]));
+      var tip = (intraday ? kst(pts[i][0]) : kst(pts[i][0], true).slice(0, 6)) + " · 시 " + fmt(O[i], d) + " 고 " + fmt(Hh[i], d) + " 저 " + fmt(Lw[i], d) + " 종 " + fmt(C[i], d);
+      body += '<g><title>' + esc(tip) + '</title><line x1="' + x.toFixed(1) + '" x2="' + x.toFixed(1) + '" y1="' + Y(Hh[i]).toFixed(1) + '" y2="' + Y(Lw[i]).toFixed(1) + '" stroke="' + cc + '" stroke-width="1"/>' +
+        '<rect x="' + (x - bw / 2).toFixed(1) + '" y="' + y1.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(1, y2 - y1).toFixed(1) + '" fill="' + cc + '"/></g>';
+    }
+    var mx = Hh.indexOf(Math.max.apply(null, Hh)), mn = Lw.indexOf(Math.min.apply(null, Lw)), c = col(C[n - 1] - base);
+    var lab = [{ y: Y(C[n - 1]), t: fmt(C[n - 1], d), c: c, b: 1 }, { y: Y(base), t: baseName + fmt(base, d), c: "#a08fae" },
+               { y: Y(Hh[mx]), t: "고 " + fmt(Hh[mx], d), c: "#cbbfd3" }, { y: Y(Lw[mn]), t: "저 " + fmt(Lw[mn], d), c: "#cbbfd3" }];
+    lab.sort(function (a, b) { return a.y - b.y; });
+    for (var li = 0; li < lab.length; li++) lab[li].y = Math.max(lab[li].y, T + 4, li ? lab[li - 1].y + 12 : -1e9);
+    var over = lab[lab.length - 1].y - (H - B + 2);
+    if (over > 0) lab.forEach(function (l) { l.y -= over; });
+    return '<svg viewBox="0 0 ' + W + " " + H + '" font-family="Inter Tight, -apple-system, Noto Sans KR, sans-serif">' + g + tl +
+      '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(base).toFixed(1) + '" y2="' + Y(base).toFixed(1) + '" stroke="#a08fae" stroke-dasharray="3 3"/>' + body +
+      '<line x1="' + (W - R) + '" x2="' + (W - R + 3) + '" y1="' + Y(C[n - 1]).toFixed(1) + '" y2="' + Y(C[n - 1]).toFixed(1) + '" stroke="' + c + '" stroke-width="2"/>' +
+      lab.map(function (l) { return '<text x="' + (W - R + 5) + '" y="' + (l.y + 4).toFixed(1) + '" fill="' + l.c + '" font-size="10.5"' + (l.b ? ' font-weight="700"' : "") + ">" + esc(l.t) + "</text>"; }).join("") + "</svg>";
   }
   // 정사각형에 가까운 칸으로 나누는 트리맵 (squarified)
   function treemap(items, x, y, w, h) {
@@ -578,12 +676,87 @@
     var el = document.getElementById("iv-info");
     if (el) { el.outerHTML = infoPanel(); }
   }
+  // ---------------------------------------------------------------- 선물 미결제약정
+  function num0(v) { return v == null ? "—" : Math.round(v).toLocaleString("en-US"); }
+  function sgn0(v) { return v == null ? "" : (v > 0 ? "+" : v < 0 ? "−" : "±") + Math.abs(Math.round(v)).toLocaleString("en-US"); }
+  function mmdd(ds) { return ds ? (+ds.slice(4, 6)) + "/" + (+ds.slice(6, 8)) : ""; }
+  // 막대 = 미결제(왼쪽 눈금), 선 = 가격·순매수(오른쪽 눈금). 막대 색: 전보다 늘면 장밋빛, 줄면 보라
+  function oiChart(labels, bars, line, W, H, lineName) {
+    var L = 4, R = 4, T = 12, B = 16, n = bars.length;
+    var bv = bars.filter(function (v) { return v != null; });
+    if (n < 1 || !bv.length) return '<div class="empty-s">기록이 쌓이면 그려져요</div>';
+    var bmax = Math.max.apply(null, bv), bmin = Math.min.apply(null, bv);
+    var lo = bmin - (bmax - bmin) * 0.6, hi = bmax + (bmax - bmin) * 0.1 || bmax * 1.05 || 1;
+    if (lo < 0 || bmax === bmin) lo = bmin * 0.9;
+    var slot = (W - L - R) / n, bw = Math.max(2, Math.min(18, slot * 0.66));
+    var Y = function (v) { return T + (hi - v) / ((hi - lo) || 1) * (H - T - B); };
+    var out = "";
+    bars.forEach(function (v, i) {
+      if (v == null) return;
+      var x = L + slot * i + (slot - bw) / 2, y = Y(v), pv = i ? bars[i - 1] : null;
+      out += '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(1, H - B - y).toFixed(1) +
+        '" rx="1.5" fill="' + (pv == null ? "#4a3654" : v >= pv ? "#ff8fa3" : "#8f7aa8") + '" opacity=".75"><title>' + esc(labels[i] + " · 미결제 " + num0(v)) + "</title></rect>";
+    });
+    var lv = (line || []).filter(function (v) { return v != null; });
+    if (lv.length >= 2) {
+      var l1 = Math.min.apply(null, lv), l2 = Math.max.apply(null, lv), pad = (l2 - l1) * 0.12 || Math.abs(l2) * 0.01 || 1;
+      var YL = function (v) { return T + (l2 + pad - v) / (l2 - l1 + 2 * pad) * (H - T - B); };
+      var pts = line.map(function (v, i) { return v == null ? null : (L + slot * i + slot / 2).toFixed(1) + "," + YL(v).toFixed(1); }).filter(Boolean);
+      out += '<polyline fill="none" stroke="#ffd1da" stroke-width="1.6" points="' + pts.join(" ") + '"/>';
+      if (l1 < 0 && l2 > 0) out += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + YL(0).toFixed(1) + '" y2="' + YL(0).toFixed(1) + '" stroke="#a08fae" stroke-dasharray="2 3"/>';
+    }
+    var tl = '<text x="' + L + '" y="' + (H - 3) + '" fill="#8c7b99" font-size="10">' + esc(labels[0]) + "</text>" +
+      (n > 1 ? '<text x="' + (W - R) + '" y="' + (H - 3) + '" fill="#8c7b99" font-size="10" text-anchor="end">' + esc(labels[n - 1]) + "</text>" : "");
+    return '<svg class="oic" viewBox="0 0 ' + W + " " + H + '" font-family="Inter Tight, -apple-system, Noto Sans KR, sans-serif">' + out + tl + "</svg>" +
+      (lv.length >= 2 ? '<div class="oil"><i class="b"></i>미결제 <i class="l"></i>' + esc(lineName) + "</div>" : "");
+  }
+  function oiCard(head, sub, big, delta, chart) {
+    return '<div class="oicard"><div class="oih"><b>' + esc(head) + "</b><small>" + esc(sub) + '</small></div><div class="oiv"><span class="num">' + big + "</span>" +
+      (delta ? ' <span class="num ' + delta[1] + '">' + delta[0] + "</span>" : "") + "</div>" + chart + "</div>";
+  }
+  function krOI() {
+    var o = (M && M.oi && M.oi.kr) || [];
+    if (!o.length) return '<div class="empty-s">한투 키가 있으면 장중 5분마다 미결제약정을 기록해요. 아직 기록이 없어요.</div>';
+    var first = null;
+    var cards = o.map(function (x) {
+      var d = x.daily || [];
+      first = !first || (d[0] && d[0][0] < first) ? (d[0] && d[0][0]) : first;
+      var chart;
+      var nT = d.filter(function (r) { return r[1] != null; }).length, nF = d.filter(function (r) { return r[2] != null; }).length;
+      if (nT >= 2) {
+        chart = oiChart(d.map(function (r) { return mmdd(r[0]); }), d.map(function (r) { return r[1]; }), d.map(function (r) { return r[3]; }), 300, 96, "선물 가격");
+      } else if (nF >= 2) {
+        chart = oiChart(d.map(function (r) { return mmdd(r[0]); }), d.map(function (r) { return r[2]; }), d.map(function (r) { return r[3]; }), 300, 96, "선물 가격") +
+          '<div class="ivnote">기록이 쌓이기 전이라 근월물 미결제(전일은 한투의 전일 대비로 계산)로 보여 줘요</div>';
+      } else {
+        var t = x.today || [];
+        chart = oiChart(t.map(function (r) { return kst(r[0]); }), t.map(function (r) { return r[1]; }), t.map(function (r) { return r[2]; }), 300, 96, "선물 가격") +
+          '<div class="ivnote">아직 하루치라 오늘 장중 기록으로 보여 줘요</div>';
+      }
+      return oiCard(x.name, "근월물 " + (x.front_code || "") + " · " + num0(x.front) + "계약" + (x.d_front != null ? " (" + sgn0(x.d_front) + ")" : "") + " · " + fmt(x.price, 2),
+        num0(x.total) + "<small>계약</small>", x.d_total != null ? [sgn0(x.d_total), x.d_total > 0 ? "up" : x.d_total < 0 ? "dn" : "fl"] : null, chart);
+    }).join("");
+    var at = M.oi.kr_at ? kst(M.oi.kr_at, true) : "";
+    return '<div class="oig">' + cards + '</div><div class="ivnote">막대 = 전체 월물 미결제 합계(날마다 마지막 기록), 선 = 근월물 가격. 한투는 지난 날짜의 미결제를 주지 않아 이 앱이 장중 5분마다 ' +
+      "<code>data/market.db</code>에 쌓아요" + (first ? " · " + mmdd(first) + "부터" : "") + (at ? " · 마지막 기록 " + esc(at) : "") + "</div>";
+  }
+  function cotOI(market) {
+    var all = (M && M.oi && M.oi.cot) || [], o = all.filter(function (x) { return x.market === market; });
+    if (!o.length) return '<div class="empty-s">' + (M && M.oi && M.oi.cot_error ? "CFTC 자료를 받지 못했어요 · " + esc(M.oi.cot_error) : "한투 키가 있으면 12시간마다 CFTC 주간 자료를 받아요. 아직 없어요.") + "</div>";
+    return '<div class="oig">' + o.map(function (x) {
+      var r = x.rows || [];
+      return oiCard(x.name, x.prod + " · " + mmdd(x.date) + " 기준 · 투기 순매수 " + sgn0(x.net) + (x.d_net != null ? " (주간 " + sgn0(x.d_net) + ")" : ""),
+        num0(x.oi) + "<small>계약</small>", x.d_oi != null ? [sgn0(x.d_oi), x.d_oi > 0 ? "up" : x.d_oi < 0 ? "dn" : "fl"] : null,
+        oiChart(r.map(function (y) { return mmdd(y[0]); }), r.map(function (y) { return y[1]; }), r.map(function (y) { return y[2]; }), 300, 96, "투기 순매수"));
+    }).join("") + '</div><div class="ivnote">CFTC 주간 보고(화요일 기준, 금요일 발표) · 막대 = 전체 미결제, 선 = 투기(비상업) 매수−매도. 최근 26주</div>';
+  }
   function viewKR() {
     var b = cfg("basket_kr");
     return '<div class="grid">' + cfg("indices_kr").map(function (x) { return '<div class="c4">' + indexCard(x[0], 420, 150) + "</div>"; }).join("") +
       panel("HMAP", "국내 대형주 히트맵 · 칸 크기 = 시가총액 비중(대략)", heatmap(b, "kr"), { cls: "c8 hmp", np: true, ex: legend() }) +
       '<div class="c4 stack">' + panel("FX", "환율", miniStrip(["KRW=X", "JPYKRW=X", "EURKRW=X", "CNYKRW=X"])) +
       panel("BRD", "상승·하락 · 업종", marketBreadth() + breadth(b) + sectorBars(b)) + panel("MOV", "등락 상위", movers(b, 5)) + "</div>" +
+      panel("OI", "선물 미결제약정 · 국내 지수선물", krOI(), { cls: "c12" }) +
       watchPanel(["kr"], "c8") + newsPanel("kr", 14, "NWS", "국내 증시 뉴스", "c4") + "</div>";
   }
   function viewUS() {
@@ -594,6 +767,7 @@
       panel("HMAP", "미국 대형주 히트맵 · 칸 크기 = 시가총액 비중(대략)", heatmap(b, "us"), { cls: "c8 hmp", np: true, ex: legend() }) +
       '<div class="c4 stack">' + panel("BRD", "상승·하락 · 업종", breadth(b) + sectorBars(b)) + panel("MOV", "등락 상위", movers(b, 5)) +
       panel("WEI", "아시아 · 유럽 지수", qtable([{ rows: cfg("indices_global") }]), { np: true }) + "</div>" +
+      panel("COT", "미국 지수선물 미결제약정 · CFTC 주간", cotOI("us"), { cls: "c12" }) +
       watchPanel(["us"], "c8") + newsPanel("us", 14, "NWS", "해외 증시 뉴스", "c4") + "</div>";
   }
   function yieldCurve() {
@@ -650,6 +824,7 @@
       panel("CMDT", "원자재 선물", cmdtyTiles(), { cls: "c8", ex: legend() }) +
       '<div class="c4 stack">' + panel("BOND", "채권 ETF", qtable([{ rows: cfg("bond_etf") }]), { np: true }) +
       panel("CRYP", "가상자산", qtable([{ rows: cfg("crypto") }]), { np: true }) + "</div>" +
+      panel("COT", "금리 · 원자재 · 통화 선물 미결제약정 · CFTC 주간", cotOI("fx"), { cls: "c12" }) +
       watchPanel(["fx"], "c8") + newsPanel("fx", 14, "NWS", "금리 · 환율 · 원자재 뉴스", "c4") + "</div>";
   }
 
@@ -728,26 +903,85 @@
   }
 
   // ---------------------------------------------------------------- 종목 상세
+  // 1주·1달은 누를 때만 받아 온다 (5분 동안 다시 받지 않음)
+  var chartMem = {};
+  var KIND = { "5m": "5분", "30m": "30분", "1h": "1시간", "1d": "일봉" };
+  var ctype = "candle";  // 상세 차트 모양: candle(기본) | line
+  try { ctype = localStorage.getItem("dailyGallery.chartType") || "candle"; } catch (e) {}
+  var TTL = { "1d": 60 * 1000, "1w": 5 * 60 * 1000, "1m": 5 * 60 * 1000 };
+  function showRange(sym, rg) {
+    var box = document.getElementById("iv-dtc"); if (!box) return;
+    document.querySelectorAll("#iv-dt [data-rg]").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-rg") === rg); });
+    document.querySelectorAll("#iv-dt [data-ct]").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-ct") === ctype); });
+    var info = document.getElementById("iv-rgi"), kd = document.getElementById("iv-rgk");
+    var q = Q(sym), want = rg + "|" + ctype;
+    var still = function () { var e = document.getElementById("iv-dtc"); return e && e.getAttribute("data-want") === want; };
+    box.setAttribute("data-want", want);
+    var dayLine = function (note) {
+      box.innerHTML = bigChart(sym, 720, 240); info.innerHTML = note || "";
+      if (kd) kd.textContent = q && q.sk === "d" ? "최근 20거래일 (일별)" : "오늘 일중 (5분 선)";
+    };
+    if (rg === "1d" && ctype === "line") { dayLine(); return; }
+    var label = rg === "1d" ? "오늘" : rg === "1w" ? "최근 1주" : "최근 1달";
+    var draw = function (ch) {
+      if (!still()) return;  // 그 사이 닫거나 바꿈
+      var p = ch.points || [], ok = p.length >= 2;
+      if (rg === "1d" && !ok) { dayLine('<span class="mt">캔들 자료가 없어 선으로 보여 줘요</span>'); return; }
+      box.innerHTML = ctype === "candle" ? candleChart(sym, ch, 720, 240, rg === "1d" && q ? q.pc : null) : periodChart(sym, ch, 720, 240);
+      if (rg === "1d") { info.innerHTML = ""; }
+      else {
+        var a = ok ? p[0][1] : null, b = ok ? p[p.length - 1][p[p.length - 1].length - 1] : null, r = ok && a ? (b - a) / Math.abs(a) * 100 : null;
+        var rs = isYield(sym) && ok ? ((b - a) * 100 >= 0 ? "+" : "−") + Math.abs((b - a) * 100).toFixed(1) + "bp" : pct(r);
+        info.innerHTML = ok ? label + ' <b class="' + cls(r) + '">' + rs + "</b>" + (ch.stale ? " · 지난 자료" : "") : "";
+      }
+      if (kd) kd.textContent = label + " (" + (KIND[ch.kind] || ch.kind) + (ctype === "candle" ? " 캔들" : "") + ")";
+    };
+    var key = sym + "|" + rg, mem = chartMem[key];
+    if (mem && Date.now() - mem.got < TTL[rg]) { draw(mem.ch); return; }
+    if (!native) { if (rg === "1d") dayLine('<span class="mt">캔들은 앱에서만 받아 와요</span>'); else { box.innerHTML = '<p class="rgw">기간 차트는 앱에서만 받아 와요</p>'; info.textContent = ""; } return; }
+    var wait = label + (ctype === "candle" ? " 캔들" : " 차트") + " 받아 오는 중…" + (loading ? " (시세 갱신이 끝나면 이어서)" : "");
+    if (rg === "1d") dayLine('<span class="mt">' + wait + "</span>");  // 받는 동안 선 차트
+    else { box.innerHTML = '<p class="rgw">' + wait + "</p>"; info.textContent = ""; }
+    post({ op: "chart", symbol: sym, range: rg }, function (res) {
+      if (res && res.ok && res.chart) { chartMem[key] = { got: Date.now(), ch: res.chart }; draw(res.chart); return; }
+      if (!still()) return;
+      if (rg === "1d") { dayLine('<span class="mt">캔들 자료가 없어 선으로 보여 줘요</span>'); return; }
+      box.innerHTML = '<p class="rgw">' + esc((res && res.error) || "차트를 받지 못했어요") + "</p>";
+    });
+  }
   function closeDetail() { var d = document.getElementById("iv-dt"); if (d) d.remove(); }
   function openDetail(sym) {
     var q = Q(sym); if (!q) { toast("아직 받은 시세가 없어요 · " + esc(sym)); return; }
     closeDetail();
     var w = inWatch(sym), m = mul(sym), y = isYield(sym), d = decOf(sym, q.p * m);
     var kr = /\.(KS|KQ)$/.test(sym);
-    var link = kr ? "https://finance.naver.com/item/main.naver?code=" + sym.slice(0, 6) : "https://finance.yahoo.com/quote/" + encodeURIComponent(sym);
+    var coin = /^KRW-/.test(sym);
+    var link = kr ? "https://finance.naver.com/item/main.naver?code=" + sym.slice(0, 6) : coin ? "https://upbit.com/exchange?code=CRIX.UPBIT." + sym : "https://finance.yahoo.com/quote/" + encodeURIComponent(sym);
     var f = function (v) { return v == null ? "—" : y ? v.toFixed(3) + "%" : fmt(v * m, d); };
     var el = document.createElement("div"); el.id = "iv-dt";
     el.innerHTML = '<div class="dtb" role="dialog" aria-modal="true"><h3>' + esc(nm(sym)) + " <small>" + esc(sym) + (q.ex ? " · " + esc(q.ex) : "") + '</small><button data-x aria-label="닫기">✕</button></h3><div class="in">' +
       '<div><span class="px">' + f(q.p) + '</span><span class="cg ' + cls(q.ch) + '">' + (y ? bp(sym) : chg(sym)) + " " + pct(q.chp) + "</span></div>" +
-      bigChart(sym, 720, 240) +
+      '<div class="rg"><span class="seg">' + [["1d", "1일"], ["1w", "1주"], ["1m", "1달"]].map(function (o) {
+        return '<button data-rg="' + o[0] + '" class="' + (o[0] === "1d" ? "on" : "") + '">' + o[1] + "</button>"; }).join("") +
+      '</span><span class="seg">' + [["candle", "캔들"], ["line", "선"]].map(function (o) {
+        return '<button data-ct="' + o[0] + '" class="' + (o[0] === ctype ? "on" : "") + '">' + o[1] + "</button>"; }).join("") +
+      '</span><span class="rgi" id="iv-rgi"></span></div><div id="iv-dtc">' + bigChart(sym, 720, 240) + "</div>" +
       "<dl>" + [["전일 종가", f(q.pc)], ["고가", f(q.hi)], ["저가", f(q.lo)], ["거래량", vol(q.vol)], ["52주 최고", f(q.h52)], ["52주 최저", f(q.l52)], ["상태", lightText(q.st)],
         ["기준 시각", kst(q.t, true) + (q.stale ? " (지난 값)" : "")], ["출처", q.src === "kis" ? "한국투자증권" : q.src === "upbit" ? "업비트" : "Yahoo Finance"],
-        ["차트", q.sk === "d" ? "최근 20거래일 (일별)" : "오늘 일중 (5분)"]].map(function (x) { return "<div><dt>" + x[0] + "</dt><dd>" + esc(x[1]) + "</dd></div>"; }).join("") + "</dl>" +
+        ["차트", q.sk === "d" ? "최근 20거래일 (일별)" : "오늘 일중 (5분)"]].map(function (x) { return "<div><dt>" + x[0] + "</dt><dd" + (x[0] === "차트" ? ' id="iv-rgk"' : "") + ">" + esc(x[1]) + "</dd></div>"; }).join("") + "</dl>" +
       '<div class="act"><button data-tw class="' + (w ? "on" : "") + '">' + (w ? "★ 관심종목 (빼기)" : "☆ 관심종목에 넣기") + "</button>" +
-      '<a href="' + esc(link) + '" target="_blank" rel="noopener">' + (kr ? "네이버 증권 ↗" : "Yahoo Finance ↗") + '</a><span class="hint">Esc 닫기 · 통화 ' + esc(q.cur || "") + "</span></div></div></div>";
+      '<a href="' + esc(link) + '" target="_blank" rel="noopener">' + (kr ? "네이버 증권 ↗" : coin ? "업비트 ↗" : "Yahoo Finance ↗") + '</a><span class="hint">Esc 닫기 · 통화 ' + esc(q.cur || "") + "</span></div></div></div>";
     document.body.appendChild(el);
+    showRange(sym, "1d");  // 기본: 오늘 캔들
     el.addEventListener("click", function (e) {
       if (e.target === el || e.target.closest("[data-x]")) { closeDetail(); return; }
+      var rb = e.target.closest("[data-rg]");
+      if (rb) { showRange(sym, rb.getAttribute("data-rg")); return; }
+      var cb = e.target.closest("[data-ct]");
+      if (cb) {
+        ctype = cb.getAttribute("data-ct"); try { localStorage.setItem("dailyGallery.chartType", ctype); } catch (er) {}
+        var on = el.querySelector("[data-rg].on"); showRange(sym, on ? on.getAttribute("data-rg") : "1d"); return;
+      }
       if (e.target.closest("[data-tw]")) {
         closeDetail();
         if (w) removeWatch(w, sym); else addWatch(marketOf(sym), sym + " " + (NAME[sym] || ""));
@@ -775,6 +1009,8 @@
     if (!onTab()) return;
     var t = e.target;
     if (t.closest("#iv [data-rf]")) { refresh(true); return; }
+    var hb = t.closest("#iv [data-hm-by]");
+    if (hb && !hb.disabled) { hmBy = hb.getAttribute("data-hm-by"); try { localStorage.setItem("dailyGallery.cryptoHm", hmBy); } catch (e) {} render(); return; }
     var stp = t.closest("#iv [data-info-step]");
     if (stp) { var L = infoList(), j = L.map(function (x) { return x.date; }).indexOf(infoDate) + +stp.getAttribute("data-info-step"); if (L[j]) setInfoDate(L[j].date); return; }
     if (t.closest("#iv [data-go]")) { var g = document.getElementById("iv-go"); runCommand(g && g.value); if (g) g.value = ""; return; }
