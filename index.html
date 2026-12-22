@@ -213,8 +213,9 @@
   .warn { background: var(--warn-soft); color: var(--warn); padding: 8px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 14px; }
 </style>
 <link rel="stylesheet" href="leave/leave.css">
-<link rel="stylesheet" href="invest/invest.css">
-<link rel="stylesheet" href="admin/admin.css">
+<link rel="stylesheet" href="invest/invest.css?v=re2">
+<link rel="stylesheet" href="admin/admin.css?v=re1">
+<link rel="stylesheet" href="newsstand/newsstand.css?v=4">
 </head>
 <body>
 <header>
@@ -222,8 +223,8 @@
     <div class="brand">데일리 갤러리<small>투자 아이디어 노트</small></div>
     <nav>
       <a href="#invest" data-tab="invest">투자</a>
+      <a href="#news" data-tab="news">뉴스 스탠드</a>
       <a href="#yt" data-tab="yt">유튜브·블로그</a>
-      <a href="#db" data-tab="db">데이터 표</a>
       <a href="#ideas" data-tab="ideas">내 아이디어</a>
       <a href="#leave" data-tab="leave">플래너</a>
       <a href="#admin" data-tab="admin">관리</a>
@@ -242,8 +243,10 @@
 <script src="data/leave-data.js"></script>
 <script src="leave/leave.js"></script>
 <script src="data/market-data.js"></script>
-<script src="invest/invest.js"></script>
-<script src="admin/admin.js"></script>
+<script src="invest/invest.js?v=re3"></script>
+<script src="admin/admin.js?v=re1"></script>
+<script src="data/newsstand-index.js" onerror="this.remove()"></script>
+<script src="newsstand/newsstand.js?v=3"></script>
 <script>
 (function () {
   var G = window.GALLERY || { infographics: [], videos: [], fetch_status: null, built_at: "" };
@@ -483,7 +486,7 @@
     yt: { target: "youtube", label: "새 영상·글 확인",
           hint: "구독 채널·블로그의 최근 24시간 새 영상과 글을 확인해 요약하고 모든 탭을 갱신해요. 몇 분 걸릴 수 있어요." },
     db: { target: "rebuild", label: "표 다시 만들기",
-          hint: "저장된 요약 파일로 데이터 표를 다시 만들어요(몇 초). 새 영상·글까지 가져오려면 '유튜브·블로그' 탭의 '새 영상·글 확인'을 누르세요." }
+          hint: "저장된 요약 파일로 이 표를 다시 만들어요(몇 초). 새 영상·글까지 가져오려면 '유튜브·블로그' 탭의 '새 영상·글 확인'을 누르세요." }
   };
   function runMsg(cfg) {
     if (!runState.busy) return cfg.hint;
@@ -718,7 +721,9 @@
     q.oninput = function () { state.q = q.value; var pos = q.selectionStart; renderYT(); var n = document.getElementById("q"); n.focus(); n.setSelectionRange(pos, pos); };
   }
 
-  // ---------- 데이터 표 (data/gallery.db의 videos 표) ----------
+  // ---------- 영상·글 표 (data/gallery.db의 videos 표) — 관리 탭 '데이터 관리'(#admin/data) 안에 그린다 ----------
+  var tableRoot = null;
+  window.renderDataTable = function (el) { tableRoot = el; renderTable(); };
   var COLS = [
     { k: "seen", label: "봤음", nosort: false },
     { k: "date", label: "날짜" },
@@ -749,6 +754,8 @@
     });
   }
   function renderTable() {
+    var root = tableRoot && document.body.contains(tableRoot) ? tableRoot : null;
+    if (!root) return;
     var days = {};
     G.videos.forEach(function (v) { var d = v.date || ""; days[d] = days[d] || { n: 0, s: 0 }; days[d].n++; if (isSeen(v)) days[d].s++; });
     var dayKeys = Object.keys(days).sort().reverse().slice(0, 45);
@@ -778,7 +785,7 @@
       if (open) tr += '<tr class="detail"><td></td><td colspan="6"><div class="full">' + v.html + "</div></td></tr>";
       return tr;
     }).join("");
-    $main.innerHTML = updateBar("db") + strip +
+    root.innerHTML = updateBar("db") + strip +
       '<div class="toolbar"><select id="tch">' + channels.map(function (c) { return "<option" + (c === state.tChannel ? " selected" : "") + ">" + esc(c) + "</option>"; }).join("") + "</select>" +
       [["all", "모두"], ["unseen", "안 본 것"], ["seen", "본 것"]].map(function (o) { return '<button class="chip ' + (state.tSeen === o[0] ? "on" : "") + '" data-tseen="' + o[0] + '">' + o[1] + "</button>"; }).join("") +
       (state.tDay ? '<button class="chip on" data-clearday="1">' + esc(dayLabel(state.tDay)) + " ✕</button>" : "") +
@@ -793,11 +800,11 @@
       var b = e.target.closest("[data-day]"); if (!b) return;
       var d = b.getAttribute("data-day"); state.tDay = state.tDay === d ? "" : d; renderTable();
     };
-    $main.querySelector(".toolbar").onclick = function (e) {
+    root.querySelector(".toolbar").onclick = function (e) {
       var b = e.target.closest("[data-tseen]"); if (b) { state.tSeen = b.getAttribute("data-tseen"); renderTable(); return; }
       if (e.target.closest("[data-clearday]")) { state.tDay = ""; renderTable(); }
     };
-    var tbl = $main.querySelector("table.db");
+    var tbl = root.querySelector("table.db");
     if (tbl) tbl.onclick = function (e) {
       var th = e.target.closest("th[data-sort]");
       if (th) { var k = th.getAttribute("data-sort"); if (state.sortKey === k) state.sortDir = -state.sortDir; else { state.sortKey = k; state.sortDir = k === "date" ? -1 : 1; } renderTable(); return; }
@@ -911,7 +918,7 @@
   // 관리 탭 설정(data/settings.js): 보이는 탭, 첫 화면
   function startTab() {
     var c = window.SETTINGS || {}, t = c.start_tab || "invest";
-    return c.tabs && c.tabs[t] === false ? "invest" : t;
+    return t === "db" || (c.tabs && c.tabs[t] === false) ? "invest" : t;
   }
   window.applyGallerySettings = function (c) {
     if (c) window.SETTINGS = Object.assign(window.SETTINGS || {}, { tabs: c.tabs, start_tab: c.start_tab, market_period_sec: c.market_period_sec, market_background: c.market_background });
@@ -926,6 +933,8 @@
     var parts = h.split("/");
     if (!h) history.replaceState(null, "", "#" + tab);
     // info → invest: 시황 인포그래픽은 투자 탭 '종합' 안으로 옮겼다 (#info/날짜 → #invest/all/날짜)
+    // db → admin/data: 데이터 표는 관리 탭 '데이터 관리'로 옮겼다
+    if (tab === "db") { parts = ["admin", "data"]; tab = "admin"; history.replaceState(null, "", "#admin/data"); }
     if (tab === "info") { parts = ["invest", "all", parts[1] || ""]; tab = "invest"; history.replaceState(null, "", "#invest/all" + (parts[2] ? "/" + parts[2] : "")); }
     document.body.classList.toggle("iv-on", tab === "invest");
     if (tab !== "invest" && window.leaveInvest) window.leaveInvest();
@@ -933,14 +942,14 @@
       state.focus = parts[1] || "";
       if (state.focus && keepScroll !== true) { state.channel = "전체"; state.seen = "all"; state.q = ""; }
       renderYT();
-    } else if (tab === "db") renderTable();
-    else if (tab === "leave") { if (window.renderLeave) window.renderLeave(parts[1]); }
+    } else if (tab === "leave") { if (window.renderLeave) window.renderLeave(parts[1]); }
     else if (tab === "invest") { if (window.renderInvest) window.renderInvest(parts[1], parts[2]); }
     else if (tab === "admin") { if (window.renderAdmin) window.renderAdmin(); }
+    else if (tab === "news") { if (window.renderNewsstand) window.renderNewsstand(parts[1]); }
     else if (tab === "ideas") { if (keepScroll === true) renderIdeas(); else renderIdeas(parts[1] ? parts[1] : null, parts[1] ? decodeURIComponent(parts.slice(2).join("/")) : null); }
     else if (window.renderInvest) { document.body.classList.add("iv-on"); window.renderInvest(); }
     var fab = document.getElementById("fab");
-    if (fab) fab.hidden = tab === "ideas" || tab === "leave" || tab === "invest" || tab === "admin";
+    if (fab) fab.hidden = tab === "ideas" || tab === "leave" || tab === "invest" || tab === "admin" || tab === "news";
     if (tab === "yt" && state.focus && keepScroll !== true) {
       var card = document.getElementById("v-" + state.focus);
       if (card) { card.scrollIntoView({ block: "center" }); return; }

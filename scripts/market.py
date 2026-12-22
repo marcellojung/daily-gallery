@@ -47,7 +47,8 @@ SETTINGS = os.path.join(ROOT, "settings.json")
 # 주기·출처는 settings.json(관리 탭)에서 읽는다 → apply_settings()
 FRESH_SEC = 45       # 갱신 주기 - 15초: 이보다 최근에 받았으면 (자동 갱신 때) 다시 받지 않음
 MIN_FORCE_SEC = 15   # '새로고침'을 연달아 눌러도 15초 안에는 다시 받지 않음
-NEWS_SEC = 300       # 뉴스 주기
+NEWS_SEC = 1800      # 뉴스 주기 (관리 탭 '뉴스 갱신 주기', 기본 30분)
+NEWS_RETRY_SEC = 300  # 한 분류라도 못 받았으면 5분 뒤 다시
 YAHOO_SEC = 180      # 한투·업비트에 없는 몇 종목만 Yahoo로
 YAHOO_PAUSE = 900    # Yahoo가 429(요청 너무 많음)를 주면 쉬는 시간
 SRC = {"kis": True, "upbit": True, "yahoo": True}
@@ -514,37 +515,156 @@ def find_name(text, market=""):
     return r[1], r[2], r[0]
 
 
-def fetch_news():
-    items, seen, errors = [], set(), []
-    for cat, q in NEWS_QUERIES:
-        url = "https://news.google.com/rss/search?q=%s&hl=ko&gl=KR&ceid=KR:ko" % quote(q + " when:1d")
-        try:
-            root = ET.fromstring(curl(url, timeout=12))
-        except Exception as e:  # noqa: BLE001
-            errors.append("%s: %s" % (cat, str(e)[:100]))
+NEWS_STATE = os.path.join(DATA_DIR, "news-state.json")
+NEWS_GAP = 60     # 분류 하나씩, 적어도 1분 간격으로 차례로 받음
+WL_CHUNK = 6      # 관심종목 뉴스: 한 번에 이름 6개씩 묶어 검색
+
+
+def _rss(q, limit=15):
+    """Google 뉴스 RSS 검색 한 번 → [{title, source, url, t}]"""
+    url = "https://news.google.com/rss/search?q=%s&hl=ko&gl=KR&ceid=KR:ko" % quote(q + " when:1d")
+    root = ET.fromstring(curl(url, timeout=12))
+    out, seen = [], set()
+    for it in root.iter("item"):
+        title = html.unescape((it.findtext("title") or "").strip())
+        src_el = it.find("source")
+        source = (src_el.text or "").strip() if src_el is not None and src_el.text else ""
+        if source and title.endswith(" - " + source):
+            title = title[: -len(" - " + source)]
+        key = re.sub(r"\W+", "", title)[:40]
+        if not title or key in seen:
             continue
-        n = 0
-        for it in root.iter("item"):
-            title = html.unescape((it.findtext("title") or "").strip())
-            src_el = it.find("source")
-            source = (src_el.text or "").strip() if src_el is not None and src_el.text else ""
-            if source and title.endswith(" - " + source):
-                title = title[: -len(" - " + source)]
-            key = re.sub(r"\W+", "", title)[:40]
-            if not title or key in seen:
-                continue
-            seen.add(key)
-            t = None
-            try:
-                t = parsedate_to_datetime(it.findtext("pubDate") or "").astimezone(KST).isoformat()
-            except (TypeError, ValueError, IndexError):
-                pass
-            items.append({"cat": cat, "title": title, "source": source, "url": (it.findtext("link") or "").strip(), "t": t})
-            n += 1
-            if n >= 15:
-                break
-    items.sort(key=lambda x: x["t"] or "", reverse=True)
-    return items, errors
+        seen.add(key)
+        t = None
+        try:
+            t = parsedate_to_datetime(it.findtext("pubDate") or "").astimezone(KST).isoformat()
+        except (TypeError, ValueError, IndexError):
+            pass
+        out.append({"title": title, "source": source, "url": (it.findtext("link") or "").strip(), "t": t})
+        if len(out) >= limit:
+            break
+    return out
+
+
+NEWS_SUFFIX = re.compile(r"\s*(테크놀로지스?|테크놀러지|테크|홀딩스|코퍼레이션|인코퍼레이티드|인터내셔널|그룹|\(주\)|㈜|Inc\.?|Corp\.?|Corporation|Ltd\.?|Co\.?)\s*$", re.I)
+
+
+def _watch_terms(watch):
+    """관심종목 → [(검색 이름, 심볼, 시장, 제목에서 찾을 이름들)]. 한글 이름을 기사에 흔히 쓰는 짧은 꼴로
+    (마이크론 테크놀로지 → 마이크론, 엑스알피(리플) → 리플·엑스알피·XRP, 영문 ETF 긴 이름 → 티커)"""
+    try:
+        kname = dict((r[1], r[0]) for r in build_names())
+    except Exception:  # noqa: BLE001
+        kname = {}
+    out, seen = [], set()
+    for mk in ("kr", "us", "cr"):
+        for x in watch.get(mk, []):
+            sym = x["symbol"]
+            nm = (kname.get(sym) or x.get("name") or "").strip()
+            names = []
+            m = re.match(r"^(.+?)\s*\((.+)\)\s*$", nm)
+            if m:
+                names += [m.group(2).strip(), m.group(1).strip()]
+            else:
+                names.append(nm)
+            short = []
+            for n in names:
+                prev = None
+                while n and n != prev:
+                    prev, n = n, NEWS_SUFFIX.sub("", n).strip()
+                if n:
+                    short.append(n)
+            tick = sym.split("-")[-1] if mk == "cr" else sym if mk == "us" else ""
+            if mk == "us" and (not short or re.match(r"^[A-Z0-9 .&-]{12,}$", short[0])):  # 영문 긴 이름(ETF 등)은 티커로
+                short = [sym]
+            elif tick and len(tick) >= 3:
+                short.append(tick)
+            short = [n for n in dict.fromkeys(short) if len(n) >= 2]
+            if short and short[0] not in seen:
+                seen.add(short[0])
+                out.append((short[0], sym, mk, short))
+    return out
+
+
+def _news_fallback(old_news, cat, mk=None):
+    """못 받은 분류: 지난 기사(없으면 market.db 최근 기사)를 '지난 기사'로"""
+    keep = [dict(x, stale=True) for x in old_news if x.get("cat") == cat]
+    if keep:
+        return keep
+    try:
+        c = marketdb.connect()
+        try:
+            return [dict(x, stale=True) for x in marketdb.recent_news(c, cat, 15)]
+        finally:
+            c.close()
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def news_step(old, watch):
+    """뉴스는 한 번에 한 분류만, 차례로 받는다 (국내 → 해외 → 금리·원자재 → 가상자산 → 관심종목 …).
+    분류마다 NEWS_SEC(기본 30분)마다 새로 받고, 못 받은 분류는 지난 기사를 두고 5분 뒤 다시.
+    관심종목은 이름 6개씩 묶어 검색해서, 30분 안에 전체가 한 바퀴 돌도록 더 자주 차례가 온다.
+    반환: (기사 목록, 오류 목록, 마지막으로 받은 시각)"""
+    st = load_json(NEWS_STATE, {}) or {}
+    at, err = st.get("at") or {}, st.get("err") or {}
+    news = list(old.get("news") or [])
+    terms = _watch_terms(watch)
+    chunks = max(1, (len(terms) + WL_CHUNK - 1) // WL_CHUNK)
+    every = dict((c, NEWS_SEC) for c, _ in NEWS_QUERIES)
+    if terms:
+        if st.get("wl_n") != len(terms):  # 관심종목이 바뀌면 한 바퀴는 1분 간격으로 빨리 돎
+            st["wl_n"], st["wl_full"] = len(terms), False
+        every["wl"] = NEWS_SEC / chunks if st.get("wl_full") else NEWS_GAP
+    now = time.time()
+    due = [c for c in every if now - at.get(c, 0) >= (NEWS_RETRY_SEC if c in err else every[c])]
+    if due and now - st.get("last", 0) >= NEWS_GAP:
+        cat = min(due, key=lambda c: at.get(c, 0))
+        st["last"] = at[cat] = now
+        try:
+            if cat == "wl":
+                cur = int(st.get("wl_cursor") or 0) % len(terms)
+                part = terms[cur:cur + WL_CHUNK]
+                if cur + WL_CHUNK >= len(terms):  # 한 바퀴 끝 → 처음부터
+                    st["wl_cursor"], st["wl_full"] = 0, True
+                else:
+                    st["wl_cursor"] = cur + WL_CHUNK
+                got = []
+                for x in _rss(" OR ".join('"%s"' % t[0] for t in part), 30):
+                    tl = x["title"].replace(" ", "").lower()
+                    hit = next((t for t in part if any(a.replace(" ", "").lower() in tl for a in t[3])), None)
+                    if hit:  # 제목에 이름이 있는 기사만
+                        got.append(dict(x, cat="wl", nm=hit[0], sym=hit[1], mk=hit[2]))
+                done = set(t[1] for t in part)
+                alive = set(t[1] for t in terms)
+                cut = (now_kst() - timedelta(days=3)).isoformat()
+                rest = [x for x in news if x.get("cat") == "wl" and x.get("sym") in alive and x.get("sym") not in done and (x.get("t") or "") >= cut]
+                news = [x for x in news if x.get("cat") != "wl"] + sorted(rest + got, key=lambda x: x.get("t") or "", reverse=True)[:60]
+            else:
+                q = dict(NEWS_QUERIES)[cat]
+                got = [dict(x, cat=cat) for x in _rss(q, 15)]
+                news = [x for x in news if x.get("cat") != cat] + got
+            err.pop(cat, None)
+            if got:
+                try:
+                    c = marketdb.connect()
+                    try:
+                        marketdb.save_news(c, got)
+                    finally:
+                        c.close()
+                except Exception as e:  # noqa: BLE001
+                    log("뉴스 저장 실패: %s" % e)
+        except Exception as e:  # noqa: BLE001
+            err[cat] = str(e)[:100]
+            if cat != "wl":
+                news = [x for x in news if x.get("cat") != cat] + _news_fallback(old.get("news") or [], cat)
+            else:
+                news = [x if x.get("cat") != "wl" else dict(x, stale=True) for x in news]
+        st["at"], st["err"] = at, err
+        save_json(NEWS_STATE, st)
+    news.sort(key=lambda x: x.get("t") or "", reverse=True)
+    names = {"wl": "관심종목"}
+    return news, ["%s: %s" % (c, e) for c, e in err.items() if c in every or c in names], max(at.values()) if at else None
 
 
 # ---------------------------------------------------------------- 브리핑 (최근 시황 인포그래픽)
@@ -865,11 +985,10 @@ def refresh(watch=None):
     ys = load_json(YAHOO_STATE, {}) or {}
     oldq = old.get("quotes") or {}
     yahoo_due = SRC["yahoo"] and rest and time.time() - ys.get("at", 0) >= YAHOO_SEC and time.time() >= ys.get("pause_until", 0)
-    news_due = time.time() - (old.get("news_at") or 0) >= NEWS_SEC or not old.get("news")
     with ThreadPoolExecutor(max_workers=4) as ex:
         fq = ex.submit(fetch_quotes, rest) if yahoo_due else None
         fu = ex.submit(fetch_upbit, up_syms, detail, (quotes.get("KRW=X") or {}).get("p")) if SRC["upbit"] else None
-        fn = ex.submit(fetch_news) if news_due else None
+        fn = ex.submit(news_step, old, watch)
         fr = ex.submit(fetch_kr_rates) if not kis_rates else None
         if fq:
             yq, errors = fq.result()
@@ -891,10 +1010,10 @@ def refresh(watch=None):
         uq, ue, crypto = fu.result() if fu else ({}, {s: "업비트 꺼짐(관리 탭)" for s in up_syms}, None)
         quotes.update(uq)
         errors.update(ue)
-        if fn:
-            news, news_err = fn.result()
-            news_at = time.time()
-        else:
+        try:
+            news, news_err, news_at = fn.result()
+        except Exception as e:  # noqa: BLE001
+            log("뉴스 실패: %s" % e)
             news, news_err, news_at = old.get("news") or [], old.get("news_errors") or [], old.get("news_at")
         kr_rates = fr.result() if fr else {"ok": True, "src": "kis", "items": kis_rates}
     for s in NO_YAHOO:  # 한투에서 못 받은 한투 전용 항목
@@ -914,7 +1033,7 @@ def refresh(watch=None):
         "ok": len(quotes) > 0, "quotes": quotes, "errors": errors, "news": news, "news_errors": news_err, "news_at": news_at,
         "yahoo": {"pause_until": ys.get("pause_until", 0), "last_error": ys.get("last_error", "")},
         "crypto": crypto or (old.get("crypto") if SRC["upbit"] else None),
-        "settings": {"period_sec": cfg["market_period_sec"], "background": cfg["market_background"], "sources": dict(SRC)},
+        "settings": {"period_sec": cfg["market_period_sec"], "background": cfg["market_background"], "sources": dict(SRC), "news_sec": NEWS_SEC},
         "brief": read_brief(), "kr_rates": kr_rates, "oi": oi_view(), "config": config(watch), "kis": kinfo, "kr_breadth": breadth,
         "source": ("한국투자증권 Open API" + (" + Yahoo" if any(q.get("src") == "yahoo" for q in quotes.values()) else "") if kinfo["count"]
                    else "Yahoo Finance(지연 시세 포함)") + " · 업비트 · Google 뉴스",
@@ -1189,6 +1308,9 @@ class Lock:
 def handle(req):
     op = req.get("op") or "refresh"
     apply_settings()
+    if op == "re":  # 부동산(실거래가·관심단지) — scripts/realestate.py
+        import realestate
+        return realestate.handle(req)
     if op == "chart":  # 시세 갱신을 기다리지 않게 잠금 밖에서
         return {"ok": True, "chart": get_chart(str(req.get("symbol", "")), str(req.get("range", "")))}
     with Lock():

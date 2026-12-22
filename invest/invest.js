@@ -9,7 +9,7 @@
 (function () {
   "use strict";
   var native = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.gallery);
-  var SUBS = [["all", "종합", "1"], ["kr", "국내주식", "2"], ["us", "해외주식", "3"], ["fx", "채권·원자재", "4"], ["cr", "가상자산", "5"]];
+  var SUBS = [["all", "종합", "1"], ["kr", "국내주식", "2"], ["us", "해외주식", "3"], ["fx", "채권·원자재", "4"], ["cr", "가상자산", "5"], ["re", "부동산", "6"]];
   var MKS = ["kr", "us", "fx", "cr"], MKLABEL = { kr: "국내", us: "해외", fx: "채권·원자재·환율", cr: "가상자산" };
   var infoDate = "";
   // 갱신 주기: 관리 탭 설정(data/settings.js · market_period_sec), 없으면 60초
@@ -186,6 +186,199 @@
       '<div class="c4 stack">' + panel("KIMP", "김치 프리미엄", kim, { np: true }) + panel("BRD", "업비트 전체 상승·하락", brd || '<div class="empty-s">—</div>') + panel("MOV", "등락 상위", mov) + "</div>" +
       watchPanel(["cr"], "c7") + panel("VOL", (by === "mcap" ? "시가총액" : "거래대금") + " 상위", vol, { cls: "c5", np: true, ex: by === "mcap" ? "시총 = CoinGecko 유통량 × 업비트 가격" : "업비트 원화" }) +
       newsPanel("cr", 12, "NWS", "가상자산 뉴스", "c12") + "</div>";
+  }
+
+  // ---------------------------------------------------------------- 부동산 (아파트 실거래가 · 관심단지 · 지수) — scripts/realestate.py
+  var RE = window.REALESTATE || null, reLoading = false, reErr = "", reSig = null, reSel = "", reTried = 0;
+  function won(v) {  // 만원 → '12억 3,000' (짧게: 12.3억)
+    if (v == null) return "—";
+    var e = Math.floor(v / 10000), r = v % 10000;
+    return e ? e + "억" + (r ? " " + r.toLocaleString("en-US") : "") : r.toLocaleString("en-US") + "만";
+  }
+  function wonS(v) { return v == null ? "—" : v >= 10000 ? (v / 10000).toFixed(v >= 100000 ? 1 : 2).replace(/\.?0+$/, "") + "억" : v.toLocaleString("en-US") + "만"; }
+  function md(ymd) { return ymd ? (+ymd.slice(5, 7)) + "." + (+ymd.slice(8, 10)) : ""; }
+  function yymd(ymd) { return ymd ? ymd.slice(2, 4) + "." + ymd.slice(5, 7) + "." + ymd.slice(8, 10) : ""; }
+  function reCall(payload, cb) {
+    if (!native) { cb({ ok: false, error: "부동산 자료는 맥 앱에서 받아요" }); return; }
+    reLoading = true; if (cur === "re" && onTab()) render();
+    post(Object.assign({ op: "re" }, payload), function (res) {
+      reLoading = false;
+      if (res && res.ok && res.data) { RE = res.data; if (res.data.sigungu) reSig = res.data.sigungu; reErr = ""; }
+      else reErr = (res && res.error) || "부동산 자료를 받지 못했어요";
+      if (cb) cb(res);
+      if (cur === "re" && onTab()) render();
+    });
+  }
+  function reLoad() {
+    reTried = Date.now();
+    if (native) { reCall({ sub: "view", with_sigungu: !reSig }); return; }
+    var sc = document.createElement("script");
+    sc.src = "data/realestate-data.js?t=" + Date.now();
+    sc.onload = function () { RE = window.REALESTATE || RE; sc.remove(); if (cur === "re" && onTab()) render(); };
+    sc.onerror = function () { sc.remove(); };
+    document.head.appendChild(sc);
+  }
+  function sigName(code) { var r = (reSig || []).filter(function (x) { return x[0] === code; })[0]; return r ? r[1].replace(/(특별|광역|특별자치)?(시|도)$/, "") + " " + r[2] : code; }
+  function deltaHtml(d) {
+    if (d.prev == null || d.cancel) return "";
+    var diff = d.price - d.prev, p = diff / d.prev * 100;
+    return '<span class="' + cls(diff) + '">' + (diff > 0 ? "▲" : diff < 0 ? "▼" : "") + wonS(Math.abs(diff)) + " (" + pct(p) + ")</span>";
+  }
+  function dealRow(d) {
+    var badges = (d.high ? '<span class="rb hi">신고가</span>' : "") + (d.cancel ? '<span class="rb cx">해제</span>' : "") + (d.how === "직거래" ? '<span class="rb">직거래</span>' : "") + (d.new ? '<span class="rb nw">NEW</span>' : "");
+    return '<tr data-re-apt="' + esc(d.lawd + "|" + (d.seq || d.apt)) + '"' + (d.cancel ? ' class="stale"' : "") + '><td class="nmc">' + esc(d.apt) + "<small>" + esc(d.region.split(" ").slice(-1)[0] + " " + d.umd) + "</small>" + badges + "</td>" +
+      '<td class="n">' + d.area.toFixed(0) + "㎡<small> " + (d.area / 3.3058).toFixed(0) + "평</small></td>" +
+      '<td class="n">' + d.floor + "층</td>" +
+      '<td class="n"><b>' + won(d.price) + "</b></td>" +
+      '<td class="n">' + deltaHtml(d) + "</td>" +
+      '<td class="n">' + yymd(d.ymd) + "</td></tr>";
+  }
+  function reTrendSvg(tr, W, H) {
+    if (!tr || tr.length < 2) return '<div class="empty-s">추이를 그릴 거래가 아직 적어요</div>';
+    var n = tr.length, L = 4, R = 70, T = 8, B = 18;
+    var pv = tr.map(function (x) { return x[2]; }), cnt = tr.map(function (x) { return x[1]; });
+    var lo = Math.min.apply(null, pv), hi = Math.max.apply(null, pv), pad = (hi - lo) * .15 || hi * .02 || 1; lo -= pad; hi += pad;
+    var cmax = Math.max.apply(null, cnt) || 1, slot = (W - L - R) / n;
+    var X = function (i) { return L + slot * i + slot / 2; }, Y = function (v) { return T + (hi - v) / (hi - lo) * (H - T - B); };
+    var bars = cnt.map(function (c, i) { var h = (H - T - B) * .45 * c / cmax; return '<rect x="' + (X(i) - slot * .3).toFixed(1) + '" y="' + (H - B - h).toFixed(1) + '" width="' + (slot * .6).toFixed(1) + '" height="' + h.toFixed(1) + '" fill="#4a3654"><title>' + esc(tr[i][0] + " · 거래 " + c + "건") + "</title></rect>"; }).join("");
+    var line = '<polyline fill="none" stroke="#ff8fa3" stroke-width="1.8" points="' + pv.map(function (v, i) { return X(i).toFixed(1) + "," + Y(v).toFixed(1); }).join(" ") + '"/>';
+    var dots = pv.map(function (v, i) { return '<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(v).toFixed(1) + '" r="2.2" fill="#ff8fa3"><title>' + esc(tr[i][0] + " · 평당 중위 " + wonS(Math.round(v))) + "</title></circle>"; }).join("");
+    var lab = '<text x="' + (W - R + 6) + '" y="' + (Y(pv[n - 1]) + 4).toFixed(1) + '" fill="#ffd1da" font-size="11" font-weight="700">' + esc(wonS(Math.round(pv[n - 1]))) + "</text>" +
+      '<text x="' + L + '" y="' + (H - 4) + '" fill="#8c7b99" font-size="10">' + esc(tr[0][0].replace("-", ".")) + '</text><text x="' + (W - R) + '" y="' + (H - 4) + '" fill="#8c7b99" font-size="10" text-anchor="end">' + esc(tr[n - 1][0].replace("-", ".")) + "</text>";
+    return '<svg viewBox="0 0 ' + W + " " + H + '" font-family="Inter Tight, -apple-system, sans-serif">' + bars + line + dots + lab + "</svg>";
+  }
+  function rebSvg(arr, W, H) {
+    if (!arr || arr.length < 2) return "";
+    var v = arr.map(function (x) { return x[1]; }), lo = Math.min.apply(null, v), hi = Math.max.apply(null, v), n = v.length;
+    if (hi === lo) { hi += .1; lo -= .1; }
+    var X = function (i) { return 2 + i / (n - 1) * (W - 4); }, Y = function (x) { return 2 + (hi - x) / (hi - lo) * (H - 4); };
+    return '<svg viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none" width="100%" height="' + H + '"><polyline fill="none" stroke="' + col(v[n - 1] - v[0]) + '" stroke-width="1.5" points="' + v.map(function (x, i) { return X(i).toFixed(1) + "," + Y(x).toFixed(1); }).join(" ") + '"/></svg>';
+  }
+  function cxSpark(t, W, H) {
+    var d = (t.deals || []).filter(function (x) { return !x[4]; });
+    if (d.length < 2) return "";
+    var v = d.map(function (x) { return x[1]; }), lo = Math.min.apply(null, v), hi = Math.max.apply(null, v), n = v.length;
+    if (hi === lo) { hi += 1; lo -= 1; }
+    var X = function (i) { return 2 + i / (n - 1) * (W - 4); }, Y = function (x) { return 3 + (hi - x) / (hi - lo) * (H - 6); };
+    return '<svg viewBox="0 0 ' + W + " " + H + '" width="' + W + '" height="' + H + '"><polyline fill="none" stroke="#ff8fa3" stroke-width="1.3" points="' + v.map(function (x, i) { return X(i).toFixed(1) + "," + Y(x).toFixed(1); }).join(" ") + '"/></svg>';
+  }
+  // 매물·호가: 공식 공개 API가 없어 앱 안에는 못 싣고, 네이버 부동산 단지 검색을 브라우저로 연다
+  function listingUrl(cx) { return "https://m.land.naver.com/search/result/" + encodeURIComponent(((cx.region || "").split(" ").slice(-1)[0] + " " + (cx.umd || "") + " " + (cx.name || cx.apt || "")).replace(/\s+/g, " ").trim()); }
+  function cxCard(cx) {
+    var rows = (cx.types || []).map(function (t) {
+      var last = t.last, hi = t.high, j = t.jeonse;
+      return "<tr><td class=\"nmc\">" + t.type + "㎡<small>" + t.py + "평</small>" + cxSpark(t, 70, 18) + "</td>" +
+        '<td class="n">' + (last ? "<b>" + won(last[1]) + "</b><small> " + yymd(last[0]) + " · " + last[2] + "층</small>" : "—") + "</td>" +
+        '<td class="n">' + (hi ? won(hi[1]) + "<small> " + yymd(hi[0]) + "</small>" : "—") + "</td>" +
+        '<td class="n">' + (t.n_year || 0) + "건</td>" +
+        '<td class="n">' + (j ? won(j[1]) + "<small> " + yymd(j[0]) + "</small>" : "—") + "</td>" +
+        '<td class="n">' + (t.ratio != null ? t.ratio + "%" : "—") + "</td></tr>";
+    }).join("");
+    return '<div class="re-cx" data-re-apt="' + esc(cx.lawd + "|" + (cx.seq || cx.name)) + '"><div class="re-cxh"><b>' + esc(cx.name) + "</b><small>" + esc(cx.region + " " + (cx.umd || "")) + (cx.built ? " · " + cx.built + "년" : "") + " · 거래 " + cx.n + "건</small>" +
+      '<a class="re-ln" href="' + esc(listingUrl(cx)) + '" target="_blank" rel="noopener" title="네이버 부동산에서 이 단지 매물·호가 보기">매물·호가 ↗</a>' +
+      '<button class="re-x" data-re-cx-del="' + esc(cx.lawd + "|" + (cx.seq || cx.name)) + '" title="관심단지에서 빼기">✕</button></div>' +
+      (rows ? '<table class="q re-t"><thead><tr><th>타입(전용)</th><th>최근 거래</th><th>최고가</th><th>1년</th><th>전세 최근</th><th>전세가율</th></tr></thead><tbody>' + rows + "</tbody></table>"
+        : '<div class="empty-s">이 단지의 거래를 아직 못 받았어요</div>') + "</div>";
+  }
+  function viewRE() {
+    var R = RE || {}, w = R.watch || { regions: [], complexes: [] };
+    var status = reLoading ? '<span class="re-spin"></span>받는 중…' : R.refreshed_at ? "갱신 " + kst(R.refreshed_at, true) : "";
+    var keyMsg = !R.key && RE ? '<div class="re-warn">공공데이터포털 인증키가 없어요. <code>keys.env</code>에 <code>DATA_GO_KR_KEY=…</code>를 넣으면 실거래가를 받아요(아래 안내).</div>' : "";
+    var errs = (R.errors || []).filter(function (e) { return e.indexOf("키가 없어요") < 0; });
+    var regs = w.regions.map(function (c) {
+      var r = (R.regions || []).filter(function (x) { return x.lawd === c; })[0];
+      return '<span class="re-chip' + (reSel === c ? " on" : "") + '" data-re-sel="' + c + '">' + esc(r ? r.name : sigName(c)) + (r ? "<small>" + r.count + "</small>" : "") + '<i data-re-reg-del="' + c + '" title="빼기">✕</i></span>';
+    }).join("");
+    var sigOpts = (reSig || []).map(function (x) { return '<option value="' + esc(x[1].replace(/(특별|광역|특별자치)?(시|도)$/, "") + " " + x[2]) + '">'; }).join("");
+    var sel = reSel && w.regions.indexOf(reSel) >= 0 ? reSel : w.regions[0] || "";
+    var apts = (R.apts && R.apts[sel]) || [];
+    var aptOpts = apts.map(function (a) { return '<option value="' + esc(a.name + (a.umd ? " (" + a.umd + ")" : "")) + '">'; }).join("");
+    var regPanel = '<div class="re-regs">' + (regs || '<span class="empty-s">관심 지역(시군구)을 넣으면 그 지역 아파트 실거래가를 받아요</span>') + "</div>" +
+      '<div class="re-add"><input id="iv-re-reg" list="iv-re-sig" placeholder="지역 추가 · 예: 강남구, 분당구, 해운대구" autocomplete="off"><datalist id="iv-re-sig">' + sigOpts + "</datalist></div>" +
+      (w.regions.length ? '<div class="re-add"><input id="iv-re-apt" list="iv-re-apts" placeholder="' + esc((sel ? sigName(sel).split(" ").slice(-1)[0] + " " : "") + "관심단지 추가 · 단지 이름") + '" autocomplete="off"><datalist id="iv-re-apts">' + aptOpts + "</datalist></div>" : "") +
+      '<div class="re-meta">' + status + (native ? ' <button class="re-btn" data-re-refresh' + (reLoading ? " disabled" : "") + ">↻ 다시 받기</button>" : "") + "</div>" +
+      (reErr ? '<div class="re-warn">' + esc(reErr) + "</div>" : "") + (errs.length ? '<div class="re-warn">못 받은 것 · ' + esc(errs.slice(0, 3).join(" · ")) + "</div>" : "");
+    var newList = (R.new || []).length ? R.new : (R.recent || []);
+    var newTitle = (R.new || []).length ? "관심단지 · 오늘 올라온 실거래" : "관심단지 · 최근 실거래 (계약일 순)";
+    var dealTbl = newList.length ? '<table class="q re-deals"><thead><tr><th>단지</th><th>전용</th><th>층</th><th>거래가</th><th>직전 거래 대비</th><th>계약일</th></tr></thead><tbody>' + newList.slice(0, 40).map(dealRow).join("") + "</tbody></table>"
+      : '<div class="empty-s">' + (!w.regions.length ? "왼쪽에서 관심 지역을 먼저 넣어 주세요" : !w.complexes.length ? "왼쪽 '관심단지 추가'에 단지 이름을 넣으면 그 단지 실거래만 여기 보여 줘요" : reLoading ? "실거래가를 받는 중이에요…" : "관심단지의 거래를 아직 못 받았어요") + "</div>";
+    var cxs = (R.complexes || []).length ? '<div class="re-cxs">' + R.complexes.map(cxCard).join("") + "</div>"
+      : '<div class="empty-s">관심 지역을 넣은 뒤 \'관심단지 추가\' 칸에 단지 이름을 넣어 주세요. 그 지역에서 최근 1년 거래된 단지가 후보로 떠요.</div>';
+    var idx = (R.regions || []).length ? '<div class="re-idx">' + R.regions.map(function (r) {
+      var t = r.trend || [], a = t[t.length - 1], b = t[t.length - 2];
+      var ch = a && b ? (a[2] - b[2]) / b[2] * 100 : null;
+      return '<div class="re-ix"><div class="re-ixh"><b>' + esc(r.name) + "</b>" + (a ? '<span>평당 ' + wonS(Math.round(a[2])) + ' <i class="' + cls(ch) + '">' + pct(ch) + "</i> · " + a[1] + "건</span>" : "") + "</div>" + reTrendSvg(t, 380, 120) + "</div>";
+    }).join("") + "</div>" : '<div class="empty-s">관심 지역을 넣으면 월별 평당 중위가격과 거래량을 그려요</div>';
+    var reb = R.reb && R.reb.series ? '<table class="q"><tbody>' + Object.keys(R.reb.series).map(function (k) {
+      var arr = R.reb.series[k], a = arr[arr.length - 1], b = arr[arr.length - 2];
+      var ch = a && b ? (a[1] - b[1]) / b[1] * 100 : null;
+      return '<tr><td class="nmc">' + esc(k) + '</td><td class="n">' + (a ? a[1].toFixed(2) : "—") + '</td><td class="n"><span class="chp ' + cls(ch) + '">' + pct(ch) + '</span></td><td class="sp">' + rebSvg(arr, 110, 26) + "</td></tr>";
+    }).join("") + "</tbody></table>" + '<div class="ivnote">' + esc(R.reb.src) + " · 주간 아파트 매매가격지수 · 기준 " + esc((Object.values(R.reb.series)[0] || []).slice(-1).map(function (x) { return x[0]; })[0] || "") + "</div>"
+      : '<div class="empty-s">' + (R.reb_key ? "부동산원 지수를 받지 못했어요" : "한국부동산원 R-ONE 인증키(<code>REB_KEY</code>)를 넣으면 주간 아파트 매매가격지수(전국·수도권·서울)를 보여 줘요") + "</div>";
+    return '<div class="grid">' +
+      panel("REG", "관심 지역 · 단지", regPanel, { cls: "c4" }) +
+      panel("NEW", newTitle, keyMsg + dealTbl, { cls: "c8", np: true, ex: "국토교통부 실거래가 · 신고가·해제 표시" }) +
+      panel("APT", "관심단지 · 타입별 시세", cxs, { cls: "c12", np: true, ex: "최근 거래·최고가는 매매, 전세가율 = 최근 전세 ÷ 최근 매매" }) +
+      panel("IDX", "지역 실거래 지수 · 평당 중위가격(선) · 거래량(막대)", idx, { cls: "c8", ex: "관심 지역 실거래로 계산, 최근 13개월" }) +
+      panel("REB", "부동산원 주간 지수", reb, { cls: "c4" }) +
+      "</div>" +
+      '<div class="foot">부동산은 국토교통부 실거래가 공개 자료(공공데이터포털)로 관심 지역을 ' + esc(String(Math.round(((R.period_sec || 21600) / 3600)))) + "시간마다 받아요. 거래는 계약 뒤 30일 안에 신고돼서 최근 거래는 늦게 올라와요. " +
+      "<b>매물·호가</b>는 공식 공개 API가 없어서(네이버 부동산·아실 등은 비공개) 앱 안에는 싣지 않고, 관심단지의 '매물·호가 ↗'로 네이버 부동산 단지 검색을 열어요. 키: 공공데이터포털에서 '국토교통부_아파트 매매 실거래가 상세 자료'와 '국토교통부_아파트 전월세 실거래가 자료' 활용신청 → 일반 인증키를 앱 폴더 <code>keys.env</code>에 <code>DATA_GO_KR_KEY=…</code>로. 부동산원 지수는 R-ONE에서 인증키를 받아 <code>REB_KEY=…</code>. 관심 지역·단지는 <code>realestate.json</code>.</div>";
+  }
+  function reDetail(key) {
+    var R = RE || {}, p = key.split("|"), cx = (R.complexes || []).filter(function (c) { return c.lawd === p[0] && (c.seq || c.name) === p[1]; })[0];
+    if (!cx) {
+      var d = (R.new || []).concat(R.recent || []).filter(function (x) { return x.lawd === p[0] && (x.seq || x.apt) === p[1]; })[0];
+      if (!d) return;
+      if (confirm(d.apt + "을(를) 관심단지에 넣을까요?")) reCall({ sub: "complex-add", lawd: d.lawd, seq: d.seq, name: d.apt });
+      return;
+    }
+    var types = cx.types || [];
+    var body = types.map(function (t) {
+      var deals = (t.deals || []).slice().reverse(), rents = (t.rents || []).slice().reverse();
+      var W = 640, H = 150, all = (t.deals || []).filter(function (x) { return !x[4]; }).map(function (x) { return [x[0], x[1], "d"]; }).concat((t.rents || []).filter(function (x) { return !x[2]; }).map(function (x) { return [x[0], x[1], "j"]; }));
+      var svg = "";
+      if (all.length >= 2) {
+        var ds = all.map(function (x) { return Date.parse(x[0]); }), v = all.map(function (x) { return x[1]; });
+        var t0 = Math.min.apply(null, ds), t1 = Math.max.apply(null, ds), lo = Math.min.apply(null, v) * .95, hi = Math.max.apply(null, v) * 1.03;
+        if (t1 === t0) t1 = t0 + 86400000;
+        var X = function (x) { return 10 + (x - t0) / (t1 - t0) * (W - 90); }, Y = function (x) { return 8 + (hi - x) / (hi - lo) * (H - 26); };
+        svg = '<svg viewBox="0 0 ' + W + " " + H + '" font-family="Inter Tight, -apple-system, sans-serif">' + all.map(function (x, i) {
+          return '<circle cx="' + X(ds[i]).toFixed(1) + '" cy="' + Y(x[1]).toFixed(1) + '" r="3.2" fill="' + (x[2] === "d" ? "#ff8fa3" : "#8f7aa8") + '" opacity=".85"><title>' + esc(x[0] + " · " + (x[2] === "d" ? "매매 " : "전세 ") + won(x[1])) + "</title></circle>";
+        }).join("") + '<text x="' + (W - 74) + '" y="' + (Y(hi) + 10).toFixed(1) + '" fill="#cbbfd3" font-size="10.5">' + esc(wonS(Math.round(hi / 1.03))) + '</text><text x="' + (W - 74) + '" y="' + (Y(lo) - 2).toFixed(1) + '" fill="#cbbfd3" font-size="10.5">' + esc(wonS(Math.round(lo / .95))) + '</text>' +
+          '<text x="10" y="' + (H - 4) + '" fill="#8c7b99" font-size="10">' + esc(yymd(all.map(function (x) { return x[0]; }).sort()[0])) + '</text><text x="' + (W - 80) + '" y="' + (H - 4) + '" fill="#8c7b99" font-size="10" text-anchor="end">' + esc(yymd(all.map(function (x) { return x[0]; }).sort().slice(-1)[0])) + "</text></svg>";
+      }
+      return '<div class="re-dt-t"><h4>' + t.type + "㎡ <small>" + t.py + "평 · 1년 " + t.n_year + "건" + (t.ratio != null ? " · 전세가율 " + t.ratio + "%" : "") + "</small></h4>" + svg +
+        '<div class="re-dt-cols"><table class="q"><thead><tr><th>매매</th><th>가격</th><th>층</th></tr></thead><tbody>' + deals.slice(0, 15).map(function (x) {
+          return "<tr" + (x[4] ? ' class="stale"' : "") + "><td>" + yymd(x[0]) + (x[3] ? " <small>" + esc(x[3]) + "동</small>" : "") + (x[4] ? ' <span class="rb cx">해제</span>' : "") + '</td><td class="n">' + won(x[1]) + '</td><td class="n">' + x[2] + "층</td></tr>";
+        }).join("") + '</tbody></table><table class="q"><thead><tr><th>전월세</th><th>보증금</th><th>월세</th></tr></thead><tbody>' + rents.slice(0, 15).map(function (x) {
+          return "<tr><td>" + yymd(x[0]) + '</td><td class="n">' + won(x[1]) + '</td><td class="n">' + (x[2] ? x[2] + "만" : "전세") + "</td></tr>";
+        }).join("") + "</tbody></table></div></div>";
+    }).join("");
+    closeDetail();
+    var el = document.createElement("div");
+    el.id = "iv-dt";
+    el.innerHTML = '<div class="dtb re-dtb" role="dialog" aria-modal="true"><h3>' + esc(cx.name) + " <small>" + esc(cx.region + " " + (cx.umd || "") + (cx.built ? " · " + cx.built + "년 준공" : "")) + '</small><a class="re-ln" href="' + esc(listingUrl(cx)) + '" target="_blank" rel="noopener">네이버 부동산 매물·호가 ↗</a><button data-x aria-label="닫기">✕</button></h3><div class="in">' +
+      (body || '<div class="empty-s">거래 자료가 없어요</div>') + '<div class="ivnote">점: 매매(장밋빛) · 전세(보라) · 해제된 거래는 흐리게 · Esc 닫기</div></div></div>';
+    el.addEventListener("click", function (e) { if (e.target === el || e.target.closest("[data-x]")) closeDetail(); });
+    document.body.appendChild(el);
+  }
+  function reAddRegion(v) {
+    v = (v || "").trim(); if (!v) return;
+    var hit = (reSig || []).filter(function (x) { var full = x[1].replace(/(특별|광역|특별자치)?(시|도)$/, "") + " " + x[2]; return full === v || x[2] === v || full.indexOf(v) >= 0 || x[2].replace(/\s/g, "") === v.replace(/\s/g, ""); });
+    if (!hit.length) { toast("시군구를 찾지 못했어요: " + esc(v)); return; }
+    if (hit.length > 1 && !hit.some(function (x) { return x[2] === v; })) { toast("여러 곳이 맞아요 — 목록에서 골라 주세요"); return; }
+    var h = hit.filter(function (x) { return x[2] === v; })[0] || hit[0];
+    reSel = h[0];
+    reCall({ sub: "region-add", lawd: h[0] }, function (res) { if (res && res.ok) toast(esc(sigName(h[0])) + " 실거래가를 받았어요"); });
+  }
+  function reAddApt(v) {
+    v = (v || "").trim(); if (!v) return;
+    var R = RE || {}, sel = reSel && (R.watch || {}).regions.indexOf(reSel) >= 0 ? reSel : ((R.watch || {}).regions || [])[0];
+    var name = v.replace(/\s*\([^)]*\)$/, ""), apts = (R.apts && R.apts[sel]) || [];
+    var a = apts.filter(function (x) { return x.name === name; })[0] || apts.filter(function (x) { return x.name.indexOf(name) >= 0; })[0];
+    if (!a) { toast("이 지역 최근 1년 거래에서 '" + esc(name) + "'을 못 찾았어요"); return; }
+    reCall({ sub: "complex-add", lawd: sel, seq: a.seq, name: a.name }, function (res) { if (res && res.ok) toast(esc(a.name) + "을(를) 관심단지에 넣었어요"); });
   }
 
   function setData(d) {
@@ -605,17 +798,22 @@
     var ups = list.filter(function (b) { return Q(b[0]).chp > 0; }).slice(0, n), dns = list.filter(function (b) { return Q(b[0]).chp < 0; }).reverse().slice(0, n);
     return '<div class="mv"><div><h4>상승 상위</h4>' + (ups.length ? tb(ups) : '<div class="empty-s">없음</div>') + "</div><div><h4>하락 상위</h4>" + (dns.length ? tb(dns) : '<div class="empty-s">없음</div>') + "</div></div>";
   }
-  var CAT = { kr: "국내", us: "해외", fx: "금리·원자재", cr: "가상자산" };
+  var CAT = { kr: "국내", us: "해외", fx: "금리·원자재", cr: "가상자산", wl: "관심종목" };
+  // 뉴스: 분류 기사 + 그 시장 관심종목 기사(cat "wl", mk). 종합(cat 없음)은 전부.
   function newsPanel(cat, n, code, title, cls) {
-    var list = ((M && M.news) || []).filter(function (x) { return !cat || x.cat === cat; }).slice(0, n);
+    var list = ((M && M.news) || []).filter(function (x) { return !cat || x.cat === cat || (x.cat === "wl" && x.mk === cat); }).slice(0, n);
+    var errs = (M && M.news_errors) || [], myErr = errs.filter(function (e) { return !cat || e.indexOf(cat + ":") === 0; });
     var today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Seoul" });
+    var staleNote = list.some(function (x) { return x.stale; }) ? '<div class="ivnote">새 뉴스를 못 받은 분류가 있어(' + esc(myErr.map(function (e) { return e.replace(/^(\w+): /, function (m0, c) { return (CAT[c] || c) + " "; }); }).join(", ") || "오류") + ') 지난 기사를 보여 줘요. 5분 뒤 다시 받아요.</div>' : "";
     var body = list.length ? '<ul class="news">' + list.map(function (x) {
       var t = x.t || "", tm = t.slice(0, 10) === today ? t.slice(11, 16) : t.slice(5, 10).replace("-", ".");
-      return '<li><span class="tm">' + esc(tm) + "</span><span>" + (cat ? "" : '<span class="ntag">' + esc(CAT[x.cat] || "") + "</span>") +
+      var tag = x.cat === "wl" ? '<span class="ntag wl">' + esc(x.nm || "관심") + "</span>" : cat ? "" : '<span class="ntag">' + esc(CAT[x.cat] || "") + "</span>";
+      return '<li><span class="tm">' + esc(tm) + "</span><span>" + tag +
         '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(x.title) + "</a><small>" + esc(x.source) + "</small></span></li>";
-    }).join("") + "</ul>" : '<div class="empty-s">뉴스를 아직 받지 못했어요' + (M && M.news_errors && M.news_errors.length ? " · " + esc(M.news_errors[0]) : "") + "</div>";
-    return panel(code, title, body, { cls: cls, ex: "Google 뉴스" });
+    }).join("") + "</ul>" + staleNote : '<div class="empty-s">뉴스를 아직 받지 못했어요' + (myErr.length ? " · " + esc(myErr[0]) : "") + " · 분류마다 차례로 받아요</div>";
+    return panel(code, title, body, { cls: cls, ex: "Google 뉴스 · 분류별 " + Math.round(newsMin()) + "분마다" });
   }
+  function newsMin() { var c = (M && M.settings) || {}; return (c.news_sec || 1800) / 60; }
   function briefPanel(cls) {
     var b = M && M.brief;
     if (!b) return panel("BRF", "시황 브리핑", '<div class="empty-s">저장된 시황 인포그래픽이 없어요.</div>', { cls: cls });
@@ -878,15 +1076,16 @@
     var ae = document.activeElement, keep = ae && ae.id && ae.id.indexOf("iv-") === 0 ? { id: ae.id, v: ae.value, s: ae.selectionStart } : null;
     var fk = SUBS.map(function (s) { return '<a href="#invest/' + s[0] + '" class="' + (s[0] === cur ? "on" : "") + '"><b>' + s[2] + "</b>" + esc(s[1]) + "</a>"; }).join("");
     var head = '<div class="cmd"><span class="logo">투자</span><div class="fk">' + fk + "</div>" +
-      '<div class="go"><span>&gt;</span><input id="iv-go" placeholder="이름·티커 → 상세 / 관심 추가  (예: 삼성전자, 엔비디아, 비트코인, GC=F)   1~5 화면 · R 새로고침 · / 입력" autocomplete="off" spellcheck="false"><button data-go>GO</button></div>' +
+      '<div class="go"><span>&gt;</span><input id="iv-go" placeholder="이름·티커 → 상세 / 관심 추가  (예: 삼성전자, 엔비디아, 비트코인, GC=F)   1~6 화면 · R 새로고침 · / 입력" autocomplete="off" spellcheck="false"><button data-go>GO</button></div>' +
       '<span class="clock" id="iv-clock">' + clockHtml() + "</span></div>" +
       '<div class="stat" id="iv-stat">' + statusHtml() + "</div>";
     var body;
-    if (!M) {
+    if (!M && cur === "re") body = viewRE();
+    else if (!M) {
       body = '<div class="pn"><div class="bd"><div class="empty-s" style="padding:50px 10px">' +
         (native ? "시세를 받아오는 중이에요… (처음엔 10~20초 걸려요)" : "아직 받아 둔 시세가 없어요.<br>맥 앱에서 투자 탭을 열거나, 터미널에서 <code>python3 scripts/market.py</code>를 실행하세요.") + "</div></div></div>";
     } else {
-      body = tape() + (cur === "kr" ? viewKR() : cur === "us" ? viewUS() : cur === "fx" ? viewFX() : cur === "cr" ? viewCR() : viewAll()) +
+      body = tape() + (cur === "kr" ? viewKR() : cur === "us" ? viewUS() : cur === "fx" ? viewFX() : cur === "cr" ? viewCR() : cur === "re" ? viewRE() : viewAll()) +
         '<div class="foot">시세는 한국투자증권 Open API(<code>kis.env</code>에 키가 있을 때)를 먼저 쓰고, 가상자산은 업비트(원화), 둘 다에 없는 몇 개(美 2·5년물, 천연가스)는 Yahoo Finance로 3분마다 받아요 · 1분마다 갱신 · 뉴스는 Google 뉴스 · 시황 인포그래픽은 매일 아침 Claude가 만들어 저장한 것이에요. 투자 권유가 아니라 참고용 화면이에요. ' +
         "관심종목은 <code>watchlist.json</code>, 히트맵 종목은 <code>scripts/market.py</code>의 BASKET_KR·BASKET_US에서 바꿀 수 있어요.</div>";
     }
@@ -1009,6 +1208,16 @@
     if (!onTab()) return;
     var t = e.target;
     if (t.closest("#iv [data-rf]")) { refresh(true); return; }
+    // 부동산
+    if (t.closest("#iv [data-re-refresh]")) { if (!reLoading) reCall({ sub: "refresh" }); return; }
+    var rd = t.closest("#iv [data-re-reg-del]");
+    if (rd) { var lc = rd.getAttribute("data-re-reg-del"); if (confirm(sigName(lc) + "을(를) 관심 지역에서 뺄까요? 그 지역 관심단지도 함께 빠져요.")) reCall({ sub: "region-remove", lawd: lc }); return; }
+    var rs = t.closest("#iv [data-re-sel]");
+    if (rs) { reSel = rs.getAttribute("data-re-sel"); render(); return; }
+    var cd = t.closest("#iv [data-re-cx-del]");
+    if (cd) { var cp = cd.getAttribute("data-re-cx-del").split("|"); reCall({ sub: "complex-remove", lawd: cp[0], seq: cp[1], name: cp[1] }); return; }
+    var ra = t.closest("#iv [data-re-apt]");
+    if (ra && !t.closest("#iv a, #iv button, #iv input")) { reDetail(ra.getAttribute("data-re-apt")); return; }
     var hb = t.closest("#iv [data-hm-by]");
     if (hb && !hb.disabled) { hmBy = hb.getAttribute("data-hm-by"); try { localStorage.setItem("dailyGallery.cryptoHm", hmBy); } catch (e) {} render(); return; }
     var stp = t.closest("#iv [data-info-step]");
@@ -1022,6 +1231,16 @@
     var row = t.closest("#iv [data-sym]");
     if (row) openDetail(row.getAttribute("data-sym"));
   });
+  document.addEventListener("change", function (e) {
+    if (!onTab() || !e.target) return;
+    var id = e.target.id, v = e.target.value;
+    var lst = id === "iv-re-reg" ? "iv-re-sig" : id === "iv-re-apt" ? "iv-re-apts" : null;
+    if (!lst || !v) return;
+    var ok = Array.prototype.some.call(document.querySelectorAll("#" + lst + " option"), function (o) { return o.value === v; });
+    if (!ok) return;  // 목록에서 고른 것만 바로 넣음 (직접 친 건 Enter로)
+    e.target.value = "";
+    if (id === "iv-re-reg") reAddRegion(v); else reAddApt(v);
+  });
   document.addEventListener("keydown", function (e) {
     if (!onTab()) return;
     var tg = e.target, typing = tg && (tg.tagName === "INPUT" || tg.tagName === "TEXTAREA" || tg.isContentEditable);
@@ -1034,12 +1253,14 @@
     if (typing) {
       if (e.isComposing) return;
       if (e.key === "Enter" && tg.id === "iv-go") { e.preventDefault(); runCommand(tg.value); tg.value = ""; }
+      else if (e.key === "Enter" && tg.id === "iv-re-reg") { e.preventDefault(); reAddRegion(tg.value); tg.value = ""; }
+      else if (e.key === "Enter" && tg.id === "iv-re-apt") { e.preventDefault(); reAddApt(tg.value); tg.value = ""; }
       else if (e.key === "Enter" && tg.hasAttribute("data-add")) { e.preventDefault(); var v = tg.value.trim(); if (v) { var mk = tg.getAttribute("data-add") || marketOf(v.split(/\s+/)[0].toUpperCase()); addWatch(mk, v); tg.value = ""; } }
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey || document.getElementById("nm")) return;
-    if (/^[1-5]$/.test(e.key)) { e.preventDefault(); location.hash = "invest/" + SUBS[+e.key - 1][0]; }
-    else if (e.key === "r" || e.key === "R" || e.key === "ㄱ") { e.preventDefault(); refresh(true); }
+    if (/^[1-6]$/.test(e.key)) { e.preventDefault(); location.hash = "invest/" + SUBS[+e.key - 1][0]; }
+    else if (e.key === "r" || e.key === "R" || e.key === "ㄱ") { e.preventDefault(); if (cur === "re") { if (!reLoading) reCall({ sub: "refresh" }); } else refresh(true); }
     else if (e.key === "/") { e.preventDefault(); var g = document.getElementById("iv-go"); if (g) g.focus(); }
   });
 
@@ -1062,6 +1283,7 @@
     }
     try { localStorage.setItem(LS_SUB, cur); } catch (e) {}
     render();
+    if (cur === "re" && !reLoading && Date.now() - reTried > 60000) reLoad();
     if (native && !loading && Date.now() - lastFetch() >= periodMs() && Date.now() - lastTry >= 15000) refresh(false);
     if (!native && !lastTry) lastTry = Date.now();
   };

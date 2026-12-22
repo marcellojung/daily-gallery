@@ -66,3 +66,11 @@
 #ad .ad-tbl tr:last-child td { border-bottom: 0; }
 #ad-logs h3 select { font-size: 13px; }
 #ad a.ad-btn { text-decoration: none; }
+/* 대시보드 / 데이터 관리 전환 */
+#ad .ad-views { display: inline-flex; gap: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 3px; margin: -4px 0 14px; }
+#ad .ad-views a { padding: 5px 16px; border-radius: 999px; color: var(--muted); text-decoration: none; font-weight: 600; font-size: 13.5px; }
+#ad .ad-views a.on { background: var(--accent); color: #fff; }
+/* 데이터 관리: 영상·글 표 (index.html의 .daily/.toolbar/table.db 스타일을 그대로 씀) */
+#ad .ad-table .box { box-shadow: none; }
+#ad .ad-table .daily, #ad .ad-table .toolbar { margin-bottom: 12px; }
+#ad .ad-table table.db th { top: 0; }

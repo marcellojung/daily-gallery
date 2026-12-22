@@ -3,6 +3,7 @@
 - 국내 지수선물 미결제약정: 한투는 지난 날짜의 미결제 수량을 주지 않아서, 시세를 받을 때(장중 5분마다)
   전광판 값을 여기에 쌓아 추이를 만든다. 첫날은 근월물의 '전일 대비'로 전날 값 하나를 채운다.
 - 해외(미국) 선물 미결제약정: 한투의 CFTC 주간 자료(투자자별 미결제 추이)를 12시간마다 받아 저장.
+- 뉴스: 받은 Google 뉴스 기사를 모두 남긴다(같은 제목은 한 번). 화면은 최근 것만 보여 주고, 받기에 실패한 분류는 여기서 최근 기사를 꺼내 쓴다.
 
 시세·차트 캐시는 그대로 JSON 파일(data/*.json)이고, 날마다 쌓이는 것만 여기 둔다.
 """
@@ -26,6 +27,9 @@ CREATE TABLE IF NOT EXISTS cot (
   prod TEXT NOT NULL, date TEXT NOT NULL, oi INTEGER,
   spec_l INTEGER, spec_s INTEGER, spread INTEGER, hedge_l INTEGER, hedge_s INTEGER,
   PRIMARY KEY (prod, date));
+CREATE TABLE IF NOT EXISTS news (
+  key TEXT PRIMARY KEY, cat TEXT, title TEXT, source TEXT, url TEXT, t TEXT, seen_at TEXT);
+CREATE INDEX IF NOT EXISTS news_cat_t ON news (cat, t);
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
 """
 
@@ -34,6 +38,10 @@ def connect():
     os.makedirs(DATA_DIR, exist_ok=True)
     c = sqlite3.connect(DB, timeout=10)
     c.executescript(SCHEMA)
+    cols = [r[1] for r in c.execute("PRAGMA table_info(news)")]
+    for col in ("nm", "sym", "mk"):  # 관심종목 뉴스: 종목 이름·심볼·시장
+        if col not in cols:
+            c.execute("ALTER TABLE news ADD COLUMN %s TEXT" % col)
     return c
 
 
@@ -107,6 +115,27 @@ def mark_cot(c, error=""):
     _set_meta(c, "cot_at", time.time())
     _set_meta(c, "cot_error", error)
     c.commit()
+
+
+def _news_key(x):
+    import re
+    return x.get("cat", "") + ":" + re.sub(r"\W+", "", x.get("title") or "")[:60]
+
+
+def save_news(c, items):
+    now = now_kst().isoformat(timespec="seconds")
+    for x in items:
+        if x.get("stale") or not x.get("title"):
+            continue
+        c.execute("INSERT OR IGNORE INTO news (key, cat, title, source, url, t, seen_at, nm, sym, mk) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                  (_news_key(x), x.get("cat"), x.get("title"), x.get("source"), x.get("url"), x.get("t"), now, x.get("nm"), x.get("sym"), x.get("mk")))
+    c.commit()
+
+
+def recent_news(c, cat, n=15, hours=48):
+    since = (now_kst() - timedelta(hours=hours)).isoformat(timespec="seconds")
+    rows = c.execute("SELECT cat, title, source, url, t FROM news WHERE cat=? AND t>=? ORDER BY t DESC LIMIT ?", (cat, since, n)).fetchall()
+    return [{"cat": r[0], "title": r[1], "source": r[2], "url": r[3], "t": r[4]} for r in rows]
 
 
 def _epoch(ds, hm):

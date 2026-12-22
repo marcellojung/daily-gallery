@@ -6,7 +6,8 @@
       {"op": "status"}
       {"op": "save", "values": {"market_period_sec": 60, ...}}
       {"op": "logs", "name": "fetch.log", "lines": 200}
-      {"op": "run", "what": "market" | "kis-check" | "names"}
+      {"op": "run", "what": "market" | "kis-check" | "names" | "newsstand"}
+      {"op": "newsstand", "force": false}  뉴스 스탠드 오늘 호가 없으면 만들기 (뉴스 스탠드 탭이 부름)
 설정 항목은 common.SETTINGS_SCHEMA에 있고, 값은 settings.json에 저장한다(모르는 키는 그대로 둠).
 화면에서 바로 쓰는 몇 가지(탭 보이기, 첫 화면, 시세 주기)는 data/settings.js로도 옮겨 적는다.
 """
@@ -29,7 +30,7 @@ from common import DATA_DIR, INFOGRAPHIC_DIR, KST, QUEUE_DIR, ROOT, SUMMARY_DIR,
 
 SETTINGS_JS = os.path.join(DATA_DIR, "settings.js")
 LAUNCH_AGENT = os.path.expanduser("~/Library/LaunchAgents/local.dailygallery.update.plist")
-LOGS = ["app-update.log", "schedule.log", "fetch.log", "market.log"]
+LOGS = ["app-update.log", "schedule.log", "fetch.log", "market.log", "newsstand.log", "realestate.log"]
 HOME = os.path.expanduser("~")
 TOOL_DIRS = [HOME + "/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", HOME + "/.claude/local"]
 
@@ -103,6 +104,10 @@ def db_stats():
         out["videos"] = cur.execute("SELECT COUNT(*) FROM videos").fetchone()[0]
         out["watched"] = cur.execute("SELECT COUNT(*) FROM videos WHERE watched=1").fetchone()[0] if "watched" in cols else None
         out["liked"] = cur.execute("SELECT COUNT(*) FROM videos WHERE liked=1").fetchone()[0] if "liked" in cols else None
+        if "date" in cols:
+            out["first"], out["last"] = cur.execute("SELECT MIN(date), MAX(date) FROM videos WHERE date != ''").fetchone()
+        if "kind" in cols:
+            out["blogs"] = cur.execute("SELECT COUNT(*) FROM videos WHERE kind='blog'").fetchone()[0]
         for t in ("notes", "infographics"):
             try:
                 out[t] = cur.execute("SELECT COUNT(*) FROM %s" % t).fetchone()[0]
@@ -112,6 +117,56 @@ def db_stats():
     except sqlite3.Error as e:
         out["error"] = str(e)[:120]
     return out
+
+
+def market_db_stats():
+    """data/market.db (선물 미결제약정 기록)"""
+    path = os.path.join(DATA_DIR, "market.db")
+    out = {"size": os.path.getsize(path) if os.path.exists(path) else 0}
+    if not out["size"]:
+        return out
+    try:
+        con = sqlite3.connect("file:%s?mode=ro" % path, uri=True, timeout=2)
+        cur = con.cursor()
+        try:
+            out["kr_rows"], out["kr_days"], out["kr_first"], out["kr_last"] = cur.execute(
+                "SELECT COUNT(*), COUNT(DISTINCT date), MIN(date), MAX(date) FROM kr_oi").fetchone()
+        except sqlite3.Error:
+            pass
+        try:
+            out["cot_rows"], out["cot_prods"], out["cot_first"], out["cot_last"] = cur.execute(
+                "SELECT COUNT(*), COUNT(DISTINCT prod), MIN(date), MAX(date) FROM cot").fetchone()
+        except sqlite3.Error:
+            pass
+        try:
+            out["news_rows"], out["news_first"], out["news_last"] = cur.execute("SELECT COUNT(*), MIN(t), MAX(t) FROM news").fetchone()
+        except sqlite3.Error:
+            pass
+        try:
+            out["re_trade"], out["re_regions"], out["re_first"], out["re_last"] = cur.execute(
+                "SELECT COUNT(*), COUNT(DISTINCT lawd), MIN(ymd), MAX(ymd) FROM re_trade").fetchone()
+            out["re_rent"] = cur.execute("SELECT COUNT(*) FROM re_rent").fetchone()[0]
+        except sqlite3.Error:
+            pass
+        try:
+            meta = dict(cur.execute("SELECT k, v FROM meta").fetchall())
+            out["kr_at"] = _iso(float(meta["kr_at"])) if meta.get("kr_at") else None
+            out["cot_at"] = _iso(float(meta["cot_at"])) if meta.get("cot_at") else None
+            out["cot_error"] = meta.get("cot_error") or ""
+        except (sqlite3.Error, ValueError):
+            pass
+        con.close()
+    except sqlite3.Error as e:
+        out["error"] = str(e)[:120]
+    return out
+
+
+def newsstand_status():
+    try:
+        import newsstand
+        return newsstand.status()
+    except Exception as e:  # noqa: BLE001
+        return {"error": str(e)[:120]}
 
 
 def dir_size(path):
@@ -206,7 +261,7 @@ def status():
                    "launchd": launchd_info()},
         "tools": {"claude": _which("claude"), "yt_dlp": _which("yt-dlp"), "deno": _which("deno")},
         "infographics": {"count": len(infos), "latest": infos[-1] if infos else None, "age": _age(os.path.join(INFOGRAPHIC_DIR, infos[-1] + ".html")) if infos else None},
-        "archives": archives, "market": market_status(), "db": db_stats(),
+        "archives": archives, "market": market_status(), "db": db_stats(), "mdb": market_db_stats(), "newsstand": newsstand_status(),
         "storage": {"data": dir_size(DATA_DIR), "youtube": dir_size(os.path.join(ROOT, "youtube")), "archive": dir_size(os.path.join(ROOT, "archive"))},
         "logs": logs,
     }
@@ -258,6 +313,10 @@ def run(what):
     if what == "names":
         rows = market.build_names(force=True)
         return {"ok": True, "message": "이름 목록 %d개를 새로 만들었어요" % len(rows)}
+    if what == "newsstand":
+        import newsstand
+        r = newsstand.ensure_today(force=True)
+        return {"ok": r.get("ok"), "message": r.get("message"), "error": r.get("error")}
     return {"ok": False, "error": "알 수 없는 실행"}
 
 
@@ -300,6 +359,9 @@ def handle(req):
         return logs(req.get("name"), req.get("lines"))
     if op == "manual":
         return manual(req.get("how") or "save")
+    if op == "newsstand":
+        import newsstand
+        return newsstand.ensure_today(force=bool(req.get("force")))
     if op == "run":
         r = run(req.get("what"))
         r["status"] = status()
