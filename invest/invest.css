@@ -365,3 +365,18 @@ body.iv-on .bar { max-width: 1440px; }
 #iv .re-cmp-svg { display: block; width: 100%; height: auto; margin-bottom: 6px; }
 #iv .re-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; vertical-align: 0; }
 #iv table.re-cmp-t tr[data-re-apt] { cursor: pointer; }
+
+/* 장전 분위기 · 지수선물 */
+#iv .futs { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+#iv .fut { background: var(--p2); border: 1px solid var(--ln); border-radius: 12px; padding: 10px 13px 8px; cursor: pointer; min-width: 0; }
+#iv .fut:hover { border-color: var(--ln2); }
+#iv .fut.stale { opacity: .6; }
+#iv .fut .fh { display: flex; flex-direction: column; }
+#iv .fut .fh b { font-size: 13px; font-weight: 700; color: var(--hi); }
+#iv .fut .fh small { font-size: 11px; color: var(--v-mute); }
+#iv .fut .fp { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 4px; }
+#iv .fut .fp > .num:first-child { font-size: 19px; font-weight: 700; color: var(--v-ink); }
+#iv .fut .fb { font-size: 11.5px; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#iv .fut svg { display: block; width: 100%; margin-top: 4px; }
+#iv .futx { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 10px; font-size: 12.5px; color: var(--soft); }
+#iv .futx b { color: var(--v-ink); font-weight: 500; }
