@@ -53,7 +53,7 @@ POLITICS = re.compile(r"국회|대통령|대통령실|청와대|여당|야당|�
 def political(*texts):
     return any(POLITICS.search(t or "") for t in texts)
 TRENDS = "https://trends.google.com/trending/rss?geo=KR"
-FORMAT = 3  # 호 형식. 지면 구성을 바꾸면 올림 → 화면이 예전 형식의 오늘 호를 보면 다시 만든다
+FORMAT = 4  # 호 형식. 지면 구성을 바꾸면 올림 → 화면이 예전 형식의 오늘 호를 보면 다시 만든다
 
 
 def log(msg):
@@ -73,6 +73,69 @@ def curl(url, timeout=15):
     if not code.startswith("2"):
         raise RuntimeError("HTTP %s" % code)
     return body
+
+
+TR_CACHE = os.path.join(DATA_DIR, "translate-cache.json")
+TR_URL = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ko&dt=t&q="
+_HANGUL = re.compile(r"[가-힣]")
+_LETTER = re.compile(r"[^\W\d_]", re.UNICODE)
+
+
+def foreign(text):
+    """한글이 하나도 없고 글자가 3개 이상이면 외국어로 봄 (예: 'premier league', 베트남어·태국어 화제)"""
+    text = text or ""
+    return not _HANGUL.search(text) and len(_LETTER.findall(text)) >= 3
+
+
+class Translator:
+    """외국어 제목을 한국어로 (Google 번역 무료 주소, 키 없음). 한 번 번역한 문장은 data/translate-cache.json에 보관.
+    실패하면 원문 그대로 둔다 — 신문 만들기가 번역 때문에 멈추지 않게."""
+
+    def __init__(self, errors):
+        self.errors, self.failed, self.n = errors, 0, 0
+        try:
+            with open(TR_CACHE, encoding="utf-8") as f:
+                self.cache = json.load(f)
+        except (OSError, ValueError):
+            self.cache = {}
+
+    def __call__(self, text):
+        text = (text or "").strip()
+        if not text or not foreign(text):
+            return None
+        if text in self.cache:
+            return self.cache[text] if self.cache[text] != text else None
+        if self.failed >= 3:  # 계속 실패하면 이번 호는 번역 포기
+            return None
+        try:
+            data = json.loads(curl(TR_URL + quote(text[:400]), timeout=8))
+            ko = "".join(seg[0] for seg in (data[0] or []) if seg and seg[0]).strip()
+        except Exception as e:  # noqa: BLE001
+            self.failed += 1
+            if self.failed == 3:
+                self.errors.append("번역: %s" % str(e)[:80])
+            return None
+        if not ko:
+            return None
+        self.cache[text] = ko  # 번역해도 같은 말(예: HBM4)도 적어 두어 다시 묻지 않음
+        self.n += 1
+        return ko if ko != text else None
+
+    def item(self, x, key="title"):
+        """x[key]가 외국어면 번역해 바꾸고 원문은 x[key + '_orig']에"""
+        ko = self(x.get(key))
+        if ko:
+            x[key + "_orig"], x[key] = x[key], ko
+        return x
+
+    def save(self):
+        if not self.n:
+            return
+        keep = dict(list(self.cache.items())[-3000:])
+        tmp = TR_CACHE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(keep, f, ensure_ascii=False)
+        os.replace(tmp, TR_CACHE)
 
 
 def _t(s):
@@ -243,6 +306,18 @@ def build(day=None):
         trends = google_trends(20)
     except Exception as e:  # noqa: BLE001
         errors.append("오늘의 화제: %s" % str(e)[:100])
+    # 외국어 제목·화제는 한국어로 옮김 (원문은 *_orig). 화제의 관련 기사는 한국어 기사를 앞으로
+    tr = Translator(errors)
+    for x in front + [i for s in sections for i in s["items"]]:
+        tr.item(x)
+        for r in x.get("related") or []:
+            tr.item(r)
+    for t in trends:
+        t["news"].sort(key=lambda n: 0 if _HANGUL.search(n["title"]) else 1)
+        tr.item(t, "term")
+        for n in t["news"][:3]:
+            tr.item(n)
+    tr.save()
     if not front and not any(s["items"] for s in sections) and not trends:
         raise RuntimeError("기사를 하나도 받지 못했어요 · " + "; ".join(errors[:3]))
     eds = editions()

@@ -5,7 +5,7 @@
 #ad .ad-sp { flex: 1; }
 #ad .ad-muted, #ad small { color: var(--muted); }
 #ad .ad-bad { color: #c0392b; }
-@media (prefers-color-scheme: dark) { #ad .ad-bad { color: #ff8a80; } }
+[data-theme="dark"] #ad .ad-bad { color: #ff8a80; }
 #ad .ad-run { color: var(--accent); font-weight: 600; }
 #ad .ad-empty { text-align: center; color: var(--muted); padding: 40px 20px; background: var(--panel); border: 1px dashed var(--line); border-radius: var(--radius); }
 #ad .ad-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; margin-bottom: 14px; }

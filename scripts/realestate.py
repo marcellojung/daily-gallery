@@ -230,7 +230,8 @@ def months_back(n):
 
 
 def refresh_region(c, lawd, key, months, errors):
-    """이번 달·지난달은 늘, 그 전 달은 아직 안 받았거나 7일 지났으면 받는다. 반환: 이번에 새로 들어온 매매 수"""
+    """이번 달·지난달은 늘, 그 전 달은 아직 안 받았거나 7일 지났으면 받는다. 이미 DB에 있는 거래는 건너뜀(INSERT OR IGNORE).
+    반환: (새로 신고된 매매 수, 처음 받은 지역이면 그때 쌓은 매매 수)"""
     first = meta(c, "init:" + lawd) is None  # 처음 받는 지역은 '새 거래'로 치지 않음
     seen = "" if first else now_kst().isoformat(timespec="seconds")
     new = 0
@@ -252,7 +253,8 @@ def refresh_region(c, lawd, key, months, errors):
         time.sleep(0.15)
     if first:
         set_meta(c, "init:" + lawd, time.time())
-    return new
+        return 0, new
+    return new, 0
 
 
 # ---------------------------------------------------------------- 한국부동산원 R-ONE 주간 지수 (선택)
@@ -393,7 +395,14 @@ def build_view(c, w, errors, reb=None):
             jeonse = [r for r in t["rents"] if not r[2]]
             lj = jeonse[-1] if jeonse else None
             yr = [d for d in ok if d[0] >= (now_kst() - timedelta(days=365)).strftime("%Y-%m-%d")]
-            tl.append({"type": tk, "area": round(t["area"], 2), "py": round(t["area"] / PY, 1), "last": last, "high": hi,
+            # 가격 비교용: 월별 중위 거래가 (해제 뺌, 최근 N개월)
+            mcut = (now_kst() - timedelta(days=31 * common.settings().get("realestate_months", 13))).strftime("%Y-%m")
+            bym = {}
+            for d in ok:
+                if d[0][:7] >= mcut:
+                    bym.setdefault(d[0][:7], []).append(d[1])
+            monthly = [[m, sorted(v)[len(v) // 2], len(v)] for m, v in sorted(bym.items())]
+            tl.append({"type": tk, "area": round(t["area"], 2), "py": round(t["area"] / PY, 1), "last": last, "high": hi, "monthly": monthly,
                        "n_year": len(yr), "jeonse": lj, "ratio": round(lj[1] / last[1] * 100) if lj and last else None,
                        "deals": t["deals"][-40:], "rents": t["rents"][-20:]})
         info = tr[-1] if tr else None
@@ -425,23 +434,35 @@ def refresh(force=False):
     k = keys()
     c = connect()
     errors = []
+    fetched = False
+    period = common.settings().get("realestate_sec", 21600)
     try:
-        due = force or time.time() - float(meta(c, "refreshed_at", 0) or 0) >= common.settings().get("realestate_sec", 21600)
+        # 평소엔 DB(market.db)에 쌓아 둔 것만 읽어 화면을 만든다. 국토부에 묻는 건 주기(기본 6시간)가 지났거나,
+        # 새로 넣은 지역이 있거나, '다시 받기'를 눌렀을 때뿐 — 그때도 이번 달·지난달만(지난 달들은 7일마다).
+        due = force or time.time() - float(meta(c, "refreshed_at", 0) or 0) >= period
         pending = [r for r in w["regions"] if meta(c, "init:" + r) is None]
         if k.get("DATA_GO_KR_KEY") and (due or pending):
             months = common.settings().get("realestate_months", 13)
-            new = 0
+            new = init = 0
             for lawd in (w["regions"] if due else pending):
-                new += refresh_region(c, lawd, k["DATA_GO_KR_KEY"], months, errors)
+                a, b = refresh_region(c, lawd, k["DATA_GO_KR_KEY"], months, errors)
+                new, init = new + a, init + b
             if due:
                 set_meta(c, "refreshed_at", time.time())
             c.commit()
-            log("갱신 %d개 지역 · 새 거래 %d%s" % (len(w["regions"]), new, (" · 오류 " + "; ".join(errors[:3])) if errors else ""))
+            fetched = True
+            log("국토부 수신 %d개 지역%s · 새로 신고된 거래 %d건%s%s" % (
+                len(w["regions"]) if due else len(pending), "" if due else "(새 지역)", new,
+                " · 새 지역 처음 쌓은 거래 %d건" % init if init else "", (" · 오류 " + "; ".join(errors[:3])) if errors else ""))
         elif not k.get("DATA_GO_KR_KEY"):
             errors.append("공공데이터포털 키가 없어요 (keys.env의 DATA_GO_KR_KEY)")
         reb = reb_index(k["REB_KEY"], errors, w["regions"]) if k.get("REB_KEY") else None
         view = build_view(c, w, errors, reb)
         view["refreshed_at"] = float(meta(c, "refreshed_at", 0) or 0)
+        view["next_at"] = view["refreshed_at"] + period if view["refreshed_at"] else None
+        view["fetched"] = fetched
+        lw = tuple(w["regions"]) or ("-",)
+        view["db_count"] = c.execute("SELECT COUNT(*) FROM re_trade WHERE lawd IN (%s)" % ",".join("?" * len(lw)), lw).fetchone()[0]
     finally:
         c.close()
     write_js(view)

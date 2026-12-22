@@ -56,7 +56,7 @@ def _iso(ts):
 
 def write_settings_js(cfg=None):
     cfg = cfg or common.settings()
-    pub = {k: cfg[k] for k in ("tabs", "start_tab", "market_period_sec", "market_background")}
+    pub = {k: cfg[k] for k in ("tabs", "start_tab", "market_period_sec", "market_background", "theme")}
     tmp = SETTINGS_JS + ".tmp"
     os.makedirs(DATA_DIR, exist_ok=True)
     with open(tmp, "w", encoding="utf-8") as f:
