@@ -206,6 +206,14 @@ def main():
 
     now = now_kst()
     auto_retry = False
+    if args.source == "schedule" and settings().get("newsstand_auto", True):
+        try:  # 뉴스 스탠드: 발행 시각이 지났는데 오늘 호가 없으면 만든다 (launchd가 30분마다 깨움)
+            import newsstand
+            r = newsstand.ensure_today()
+            if r.get("built") or not r.get("ok"):
+                print("뉴스 스탠드: %s" % (r.get("message") or r.get("error")), flush=True)
+        except Exception as exc:
+            print("뉴스 스탠드 실패: %s" % exc, flush=True)
     if args.source == "schedule" and not settings()["auto_update"]:
         return 0  # 관리 탭에서 자동 수집을 껐음
     if args.source == "schedule" and covered(now):

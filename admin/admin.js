@@ -1,4 +1,5 @@
 /* 관리 탭(#admin): 상태 모아 보기 · 바로 실행 · 설정(주기·켜고 끄기) · 채널 상태 · 로그
+ * 데이터 관리(#admin/data): DB 현황(gallery.db · market.db · 폴더) + 영상·글 표(예전 '데이터 표' 탭, index.html의 renderDataTable)
  * 앱(맥): {action: "admin", req, payload} → scripts/admin.py --json → window.onAdminData(req, 결과)
  *         수집 실행 버튼은 기존 {action: "update", target}을 쓰고, 자동 수집 시각을 바꾸면 {action: "schedule"}로 launchd를 다시 등록한다.
  * 브라우저로 열면 바꿀 수 없다는 안내만 보인다.
@@ -12,6 +13,7 @@
 
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function onTab() { return location.hash.indexOf("#admin") === 0; }
+  function view() { return location.hash.indexOf("#admin/data") === 0 ? "data" : "main"; }
   function $(id) { return document.getElementById(id); }
   function toast(html) {
     var old = document.querySelector(".toast"); if (old) old.remove();
@@ -119,8 +121,49 @@
     return '<div class="ad-cards">' + collect + market + tools + info + archive + storage + "</div>";
   }
 
+  // ---------------------------------------------------------------- 데이터 관리
+  function ymd(d) { return d ? String(d).slice(0, 10).replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3") : "—"; }
+  function dataCards() {
+    var db = (S && S.db) || {}, m = (S && S.mdb) || {}, st = (S && S.storage) || {}, u = (S && S.update) || {}, ig = (S && S.infographics) || {};
+    if (!S) return '<div class="ad-cards" id="ad-dcards"><div class="ad-empty">' + (native ? (busy.status ? "현황을 읽는 중…" : esc(lastMsg || "현황을 아직 못 읽었어요")) : "DB 현황은 맥 앱에서 보여요. 아래 표는 브라우저에서도 볼 수 있어요.") + "</div></div>";
+    var g = card(dot(!db.error && db.size, true) + "영상·글 DB <small class=\"ad-muted\">data/gallery.db</small>", kv([
+      ["크기", size(db.size) + (db.error ? ' · <span class="ad-bad">' + esc(db.error) + "</span>" : "")],
+      ["영상·글", (db.videos != null ? db.videos.toLocaleString() : "—") + "개" + (db.blogs != null ? " <small>(블로그 " + db.blogs.toLocaleString() + ")</small>" : "")],
+      ["봤음 · 좋아요", (db.watched || 0).toLocaleString() + " · " + (db.liked || 0).toLocaleString()],
+      ["기간", ymd(db.first) + " ~ " + ymd(db.last)],
+      ["내 아이디어", (db.notes || 0) + "개"],
+      ["인포그래픽", (db.infographics != null ? db.infographics : ig.count || 0) + "개"],
+      ["요약 대기", (u.queue || 0) + "개"],
+    ]));
+    var mk = card(dot(m.size && !m.error, true) + "투자 기록 DB <small class=\"ad-muted\">data/market.db</small>", m.size ? kv([
+      ["크기", size(m.size) + (m.error ? ' · <span class="ad-bad">' + esc(m.error) + "</span>" : "")],
+      ["국내 선물 미결제", (m.kr_rows || 0).toLocaleString() + "건 · " + (m.kr_days || 0) + "일 <small>(" + ymd(m.kr_first) + " ~ " + ymd(m.kr_last) + ")</small>"],
+      ["마지막 기록", when(m.kr_at)],
+      ["CFTC 주간", (m.cot_rows || 0).toLocaleString() + "건 · " + (m.cot_prods || 0) + "개 상품 <small>(" + ymd(m.cot_first) + " ~ " + ymd(m.cot_last) + ")</small>"],
+      ["마지막으로 받음", when(m.cot_at) + (m.cot_error ? '<br><span class="ad-bad">' + esc(m.cot_error) + "</span>" : "")],
+      ["뉴스 보관", (m.news_rows || 0).toLocaleString() + "건" + (m.news_rows ? " <small>(" + ymd(m.news_first) + " ~ " + ymd(m.news_last) + ")</small>" : "")],
+      ["부동산 실거래", (m.re_trade || 0).toLocaleString() + "건 매매 · " + (m.re_rent || 0).toLocaleString() + "건 전월세" + (m.re_trade ? " <small>(" + (m.re_regions || 0) + "개 지역 · " + ymd(m.re_first) + " ~ " + ymd(m.re_last) + ")</small>" : "")],
+    ]) : '<div class="ad-muted">아직 없어요. 한투 키가 있으면 투자 탭을 볼 때 선물 미결제약정을 기록하며 만들어져요.</div>');
+    var ns = (S && S.newsstand) || {};
+    var nsc = card(dot(!ns.error && ns.latest === ns.today, ns.count) + "뉴스 스탠드 <small class=\"ad-muted\">data/newsstand/</small>", ns.error ? '<span class="ad-bad">' + esc(ns.error) + "</span>" : kv([
+      ["보관한 호", (ns.count || 0) + "개 · " + size(ns.size) + (ns.first ? " <small>(" + ymd(ns.first) + " ~ " + ymd(ns.latest) + ")</small>" : "")],
+      ["오늘 호", ns.latest === ns.today ? dot(true) + esc(ymd(ns.today)) + ' <a href="#news">보기 ›</a>' : dot(false, true) + "아직 없음 <small>(뉴스 스탠드 탭을 열거나 바로 실행에서 만들기)</small>"],
+      ["마지막 발행", ns.latest_built ? when(ns.latest_built) + (ns.latest_pan > 1 ? " · " + ns.latest_pan + "판" : "") : "—"],
+      ["발행 시각", esc((S.settings.newsstand_times || []).join(", ")) + (S.settings.newsstand_auto ? " · 자동" : " · 자동 꺼짐(탭을 열 때)") + " · 보관 " + S.settings.newsstand_keep_days + "일"],
+    ]));
+    var fd = card(dot(true) + "폴더", kv([
+      ["data", size(st.data) + " <small>DB·시세 캐시·로그</small>"],
+      ["youtube", size(st.youtube) + " <small>요약 파일 " + (u.summaries || 0).toLocaleString() + "개</small>"],
+      ["archive", size(st.archive) + " <small>블로그 보관</small>"],
+    ]) + '<div class="ad-muted" style="margin-top:8px;font-size:12.5px">DB 파일은 DB Browser for SQLite 같은 도구로 열어 볼 수 있어요. <code>data/*.json</code> 캐시는 지워도 다시 받아요.</div>');
+    return '<div class="ad-cards" id="ad-dcards">' + g + mk + nsc + fd + "</div>";
+  }
+  function dataView() {
+    return dataCards() + '<section class="ad-card ad-wide ad-table"><h3>영상·글 표 <small class="ad-muted">날짜별 현황 · 채널·시청 상태·날짜 필터 · 열 클릭 정렬 · 체크로 봤음 표시</small></h3><div id="ad-data"></div></section>';
+  }
+
   var RUNS = [["youtube", "새 영상·글 확인", "update"], ["retry", "실패한 것 다시 수집", "update"], ["subs", "자막 다시 받기", "update"], ["rebuild", "페이지 다시 만들기", "update"],
-    ["market", "시세 지금 받기", "admin"], ["kis-check", "한투 점검", "admin"], ["names", "이름 목록 다시 만들기", "admin"]];
+    ["market", "시세 지금 받기", "admin"], ["kis-check", "한투 점검", "admin"], ["names", "이름 목록 다시 만들기", "admin"], ["newsstand", "뉴스 스탠드 오늘 호 다시 만들기", "admin"]];
   function runPanel() {
     var b = RUNS.map(function (r) {
       var on = r[2] === "update" ? upd.busy && upd.target === r[0] : busy["run:" + r[0]];
@@ -182,9 +225,19 @@
 
   function paint() {
     var main = $("main"); if (!main || !onTab()) return;
-    var y = window.scrollY;
+    var y = window.scrollY, v = view();
     var head = '<div class="ad-head"><h2>관리</h2><span class="ad-muted">' + (S ? "상태 " + when(S.now) : "") + (lastMsg ? ' · <span class="ad-bad">' + esc(lastMsg) + "</span>" : "") +
-      '</span><span class="ad-sp"></span><button class="ad-btn" data-ad="status"' + (busy.status || !native ? " disabled" : "") + '><span class="spin"></span>↻ 상태 새로고침</button></div>';
+      '</span><span class="ad-sp"></span><button class="ad-btn" data-ad="status"' + (busy.status || !native ? " disabled" : "") + '><span class="spin"></span>↻ 상태 새로고침</button></div>' +
+      '<div class="ad-views"><a href="#admin" class="' + (v === "main" ? "on" : "") + '">대시보드</a><a href="#admin/data" class="' + (v === "data" ? "on" : "") + '">데이터 관리</a></div>';
+    if (v === "data") {
+      // 표를 그려 둔 채 상태만 새로 읽었으면 현황 카드만 바꾼다 (검색·필터·스크롤 유지)
+      var dc = $("ad-dcards"), dt = $("ad-data");
+      if (dc && dt && dt.firstChild) { dc.outerHTML = dataCards(); var hd = main.querySelector(".ad-head"); if (hd) hd.outerHTML = head.slice(0, head.indexOf('<div class="ad-views">')); return; }
+      main.innerHTML = '<div id="ad">' + head + dataView() + "</div>";
+      if (window.renderDataTable) window.renderDataTable($("ad-data"));
+      window.scrollTo(0, y);
+      return;
+    }
     if (!native) {
       main.innerHTML = '<div id="ad">' + head + '<div class="ad-empty">관리 탭은 맥 앱(데일리 갤러리)에서 동작해요.<br>브라우저에서는 <code>settings.json</code>을 직접 고치거나 터미널에서 <code>python3 scripts/admin.py</code>로 상태를 볼 수 있어요.</div>' + manualPanel() + "</div>";
       return;
@@ -285,6 +338,7 @@
 
   window.renderAdmin = function () {
     hookUpdateState();
+    var dt = $("ad-data"); if (dt && view() === "data") dt.innerHTML = "";  // 탭을 다시 열면 표도 새로 그림
     paint();
     if (native && (!S || Date.now() - Date.parse(S.now) > 15000)) loadStatus(true);
   };

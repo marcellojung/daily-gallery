@@ -667,8 +667,8 @@ def _overseas_one(k, sym, cls, code, kname, div, today):
     if pc is None and p is not None:
         ch = _signed(o.get("ovrs_nmix_prdy_vrss"), o.get("prdy_vrss_sign"))
         pc = p - ch if ch is not None else None
-    if p is None:
-        raise KisError("값 없음")
+    if p is None or p == 0:  # 분류 코드가 안 맞으면 오류 없이 0과 빈 목록이 온다 → 다른 분류 코드로 다시
+        raise KisError("값 없음(0)" if p == 0 else "값 없음")
     st = "closed"
     if div == "X" and today.weekday() < 5:
         st = "open"

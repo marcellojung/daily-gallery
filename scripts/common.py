@@ -107,7 +107,8 @@ SETTINGS_SCHEMA = [
      "help": "한투는 1번 갱신에 약 100번 조회해요(초당 20건 제한 안). 30초보다 짧게는 안 돼요."},
     {"key": "market_background", "group": "투자 시세", "label": "투자 탭을 안 볼 때도 갱신", "type": "bool", "default": False,
      "help": "앱이 열려 있으면 다른 탭에 있어도 주기마다 받아요. 끄면 투자 탭을 볼 때만."},
-    {"key": "market_news_sec", "group": "투자 시세", "label": "뉴스 갱신 주기", "type": "int", "default": 300, "min": 60, "max": 3600, "unit": "초"},
+    {"key": "market_news_sec", "group": "투자 시세", "label": "뉴스 갱신 주기", "type": "int", "default": 1800, "min": 300, "max": 7200, "unit": "초",
+     "help": "기본 30분(1800초). 분류(국내·해외·금리·원자재·가상자산·관심종목)마다 이 주기로 새로 받는데, 한 번에 한 분류씩 1분 이상 간격을 두고 차례로 받아요. 못 받은 분류는 5분 뒤 다시."},
     {"key": "source_kis", "group": "투자 시세", "label": "한국투자증권 API 쓰기", "type": "bool", "default": True, "help": "kis.env에 키가 있을 때만 동작해요."},
     {"key": "source_upbit", "group": "투자 시세", "label": "업비트(가상자산) 쓰기", "type": "bool", "default": True},
     {"key": "source_yahoo", "group": "투자 시세", "label": "Yahoo로 나머지 받기", "type": "bool", "default": True, "help": "한투·업비트에 없는 美 2·5년물, 천연가스 등."},
@@ -116,12 +117,23 @@ SETTINGS_SCHEMA = [
     {"key": "kis_interval", "group": "투자 시세", "label": "한투 요청 사이 최소 간격", "type": "float", "default": 0.08, "min": 0.06, "max": 1.0, "unit": "초",
      "help": "kis-autotrader와 같은 앱키를 쓰면 조금 늘려 두세요(0.1~0.2)."},
     {"key": "crypto_top", "group": "투자 시세", "label": "가상자산 히트맵·순위 코인 수", "type": "int", "default": 30, "min": 10, "max": 60, "unit": "개"},
+    # 부동산 (투자 탭 '부동산')
+    {"key": "realestate_sec", "group": "부동산", "label": "실거래가 갱신 주기", "type": "int", "default": 21600, "min": 1800, "max": 86400, "unit": "초",
+     "help": "기본 6시간. 투자 탭 '부동산'을 열 때 이 시간이 지났으면 관심 지역 실거래가를 다시 받아요(신고는 하루 한 번쯤 반영돼요)."},
+    {"key": "realestate_months", "group": "부동산", "label": "실거래 추이 기간", "type": "int", "default": 13, "min": 3, "max": 36, "unit": "개월",
+     "help": "처음 넣은 지역은 이 기간을 한 번에 받고, 그 뒤엔 이번 달·지난달만 자주(지난 달들은 7일에 한 번) 받아요."},
+    # 뉴스 스탠드
+    {"key": "newsstand_auto", "group": "뉴스 스탠드", "label": "자동으로 발행", "type": "bool", "default": True,
+     "help": "맥이 켜져 있으면 발행 시각이 지나고 30분 안에 만들어요(자동 수집이 켜져 있어야 맥이 30분마다 깨요). 꺼도 뉴스 스탠드 탭을 열면 그때 만들어요."},
+    {"key": "newsstand_times", "group": "뉴스 스탠드", "label": "발행 시각 (업데이트 주기)", "type": "times", "default": ["06:00"],
+     "help": "한국시간, 쉼표로 여러 개. 06:00 하나면 하루 한 번, '06:00, 12:00, 18:00'이면 그때마다 오늘 신문을 새로 찍어요(1판·2판·3판). 첫 시각 전에는 어제 신문."},
+    {"key": "newsstand_keep_days", "group": "뉴스 스탠드", "label": "지난 호 보관 기간", "type": "int", "default": 120, "min": 7, "max": 3650, "unit": "일"},
     # 화면
-    {"key": "tabs", "group": "화면", "label": "보이는 탭", "type": "tabs", "default": {"invest": True, "yt": True, "db": True, "ideas": True, "leave": True},
-     "options": [["invest", "투자"], ["yt", "유튜브·블로그"], ["db", "데이터 표"], ["ideas", "내 아이디어"], ["leave", "플래너"]],
+    {"key": "tabs", "group": "화면", "label": "보이는 탭", "type": "tabs", "default": {"invest": True, "news": True, "yt": True, "ideas": True, "leave": True},
+     "options": [["invest", "투자"], ["news", "뉴스 스탠드"], ["yt", "유튜브·블로그"], ["ideas", "내 아이디어"], ["leave", "플래너"]],
      "help": "관리 탭은 항상 보여요."},
     {"key": "start_tab", "group": "화면", "label": "앱을 열 때 첫 화면", "type": "select", "default": "invest",
-     "options": ["invest", "yt", "db", "ideas", "leave"]},
+     "options": ["invest", "news", "yt", "ideas", "leave"]},
 ]
 SETTINGS_DEFAULTS = {s["key"]: s["default"] for s in SETTINGS_SCHEMA}
 
