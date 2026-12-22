@@ -1,225 +1,133 @@
-# 데일리 갤러리 · 투자 아이디어 노트
+# 데일리 갤러리
 
-예전 '퇴근없는 갤러리'(Codex 일기장)를 투자 아이디어 수집용으로 바꾼 버전입니다. 이 폴더의 맥 앱 `데일리 갤러리`로 보거나, `index.html`을 브라우저로 열어도 됩니다.
+**투자 시세, 뉴스, 유튜브 요약, 메모를 한곳에서 보는 맥 앱.**
+필요한 탭만 켜서 쓰세요. 데이터는 내 맥에 저장돼요.
 
-## 결과 샘플
+![투자 탭](docs/screenshots/invest.png)
 
-**시황 인포그래픽**: 매일 아침 지수·환율·원자재·암호화폐와 그날의 핵심 뉴스를 한 장으로. 이제 '투자' 탭 '종합' 화면 가운데에 있고, 위쪽에서 지난 날짜를 고를 수 있어요.
+## 무엇을 쓰고 싶나요?
 
-![시황 인포그래픽](docs/screenshots/infographic.png)
+| 쓰고 싶은 것 | 켜지는 탭 | 따로 필요한 것 |
+|---|---|---|
+| 📈 [투자](#투자만) | 투자 (주식·환율·코인·부동산) | 한국투자증권 앱키 권장, 부동산은 공공데이터 키 |
+| 📰 [뉴스](#뉴스만) | 뉴스 스탠드 (하루 한 번 신문) | 없음 |
+| 🎬 [유튜브·블로그 요약](#유튜브블로그-요약만) | 유튜브·블로그, 내 아이디어 | Claude Code (Pro/Max 구독) |
+| ✍️ [기록](#기록만) | 내 아이디어, 플래너 | 없음 |
+| 전부 | 모든 탭 | 위에서 쓰는 것만 |
 
-**유튜브·블로그**: 구독 채널·블로그의 새 글 요약과 투자 아이디어·체크포인트, 종목·키워드 태그. '봤어요' 표시와 채널 필터·검색.
+## 설치
+
+macOS 14 이상, Apple Silicon 맥에서 돌아가요.
+
+**1. 내려받기**
+
+```sh
+xcode-select --install     # 이미 설치했다면 건너뛰기
+git clone https://github.com/marcellojung/daily-gallery.git
+cd daily-gallery
+```
+
+**2. 기능 고르기**: 아래에서 하나를 골라 `settings.json`에 통째로 붙여 넣고, 한 번 실행해요. 전부 쓴다면 건너뛰세요.
+
+```sh
+python3 scripts/admin.py   # 고른 설정을 화면에 반영
+```
+
+**3. 앱 만들기**: `앱 만들기.command`를 더블클릭하면 앱이 만들어지고 열려요.
+
+> 2번을 먼저 하세요. 그냥 켜면 모든 기능이 켜진 상태로 시작해 자동 수집도 등록돼요.
+> 고르지 않은 탭은 숨겨지고 자동 수집도 꺼져요. 나중에 **관리 › 설정**에서 언제든 다시 켤 수 있어요.
+
+## 기능별 설정
+
+### 투자만
+
+```json
+{
+  "tabs": {"invest": true, "news": false, "yt": false, "ideas": false, "leave": false},
+  "start_tab": "invest",
+  "auto_update": false,
+  "newsstand_auto": false,
+  "collect_youtube": false,
+  "collect_blogs": false,
+  "blog_archive": false
+}
+```
+
+- **주식·지수**: `kis.env.example`을 `kis.env`로 복사해 [한국투자증권](https://apiportal.koreainvestment.com) 앱키를 넣어요. 키가 없으면 Yahoo 시세로 받아서 늦거나 빠지는 종목이 있어요.
+- **코인**: 키 없이 업비트 시세를 받아요.
+- **부동산**: `keys.env.example`을 `keys.env`로 복사해 [공공데이터포털](https://www.data.go.kr) 키를 넣어요.
+
+### 뉴스만
+
+```json
+{
+  "tabs": {"invest": false, "news": true, "yt": false, "ideas": false, "leave": false},
+  "start_tab": "news",
+  "auto_update": true,
+  "newsstand_auto": true,
+  "collect_youtube": false,
+  "collect_blogs": false,
+  "blog_archive": false
+}
+```
+
+매일 06:00 기준으로 AI·경제·증시·테크 소식을 신문 한 장으로 만들어요. 정치 기사는 제목으로 걸러요.
+
+### 유튜브·블로그 요약만
+
+```json
+{
+  "tabs": {"invest": false, "news": false, "yt": true, "ideas": true, "leave": false},
+  "start_tab": "yt",
+  "auto_update": true,
+  "newsstand_auto": false,
+  "collect_youtube": true,
+  "collect_blogs": true,
+  "blog_archive": true
+}
+```
+
+- `channels.md`와 `blogs.md`의 목록을 **내가 보는 채널로 바꾸세요.** 지금은 만든 사람의 구독 목록이에요.
+- 요약은 [Claude Code](https://code.claude.com/docs)가 해요. 설치한 뒤 `claude`를 한 번 실행해 로그인하세요.
+- `brew install yt-dlp deno`를 설치하면 영상 자막으로 더 정확하게 요약해요.
 
 ![유튜브·블로그 요약](docs/screenshots/youtube-blog.png)
 
-**관리 › 데이터 관리**: 날짜별 수집·시청 현황과 누적 영상 DB를 표로(예전 '데이터 표' 탭).
+### 기록만
 
-![데이터 표](docs/screenshots/data-table.png)
-
-요약 파일(`youtube/summaries/<날짜>/<id>.md`) 한 개는 이런 모양이에요(일부 생략).
-
-```markdown
----
-id: nb-ranto28-224503424510
-kind: blog
-channel: "메르"
-title: "미국 정부와 빅테크 8개사가 동시에 움직였다. 무슨 일이 일어났나?"
-url: https://blog.naver.com/ranto28/224503424510
-published: 2026-12-04T07:00:00+09:00
-source: post
-summarizer: claude-code
----
-## 한줄 요약
-AI가 암호의 기반인 수학 문제를 풀기 시작했다는 정황이 나오면서 미국 정부와 빅테크 8개사가
-동시에 양자내성암호(PQC) 전환을 서두르고 있다. …
-
-## 핵심 내용
-- 미국은 소프트웨어 업데이트로 설치할 수 있는 PQC에, 중국은 QKD 인프라에 집중한다. …
-
-## 투자 아이디어 · 체크포인트
-- PQC 전환 시한이 2031년으로 당겨지면서 PQC 솔루션·보안 업체의 수요와 수주가
-  실제로 늘어나는지 확인할 것
-- …
-
-## 언급 종목·키워드
-`양자내성암호(PQC)` `QKD` `RSA-2048` `secp256k1` `비트코인` `NSA`
+```json
+{
+  "tabs": {"invest": false, "news": false, "yt": false, "ideas": true, "leave": true},
+  "start_tab": "ideas",
+  "auto_update": false,
+  "newsstand_auto": false,
+  "collect_youtube": false,
+  "collect_blogs": false,
+  "blog_archive": false
+}
 ```
 
-## 탭 구성
+- **내 아이디어**: 떠오른 생각을 적고, 진행 중/완료로 관리해요.
+- **플래너**: 주간 목표 체크, 할 일, 달성률. 육아휴직용으로 만들어서 기본 목표와 기간이 그렇게 들어 있어요. 내 것으로 바꿔 쓰세요.
 
-| 탭 | 내용 |
-|---|---|
-| 투자 | 블룸버그 터미널처럼 보는 시세판(아침 인포그래픽과 같은 플럼 톤). **1 종합**(세계 지수·환율·금리·원자재·코인, **시황 인포그래픽**(날짜 고르기·＋아이디어 — 예전 '시황 인포그래픽' 탭), 주요 뉴스, 관심종목 전체, 업종별 등락) · **2 국내주식** · **3 해외주식** · **4 채권·원자재** · **5 가상자산**(업비트: 비트코인·이더리움·엑스알피·솔라나 일중 차트, 거래대금 상위 30 히트맵, 김치 프리미엄, 업비트 전체 상승·하락, 등락·거래대금 상위, 관심 코인, 뉴스). 관심종목은 **한글 이름으로 검색**해 넣기(삼성전자·엔비디아·비트코인 → 알맞은 관심종목으로). 탭을 보고 있는 동안 **1분마다** 새로 받음 |
-| 뉴스 스탠드 | 하루 한 번 발행하는 신문. 정치 빼고 **AI · 경제 · 증시·투자 · 테크 · 세계 경제 · SNS 화제**. **1면**(여러 매체가 다룬 소식부터 머리기사·주요 기사, AI 머리기사는 1면 위쪽), 옆단 **오늘의 화제**(Google 트렌드 지금 뜨는 검색어, 외국어 검색어·기사는 한국어로 번역해 원문과 함께), **화제 깊이 보기**(검색어별 기사·사진). 글꼴: 제호 배민 도현체, 제목·본문 나눔고딕. ‹ ›·←→로 지난 호 |
-| 유튜브·블로그 | 구독 채널의 새 영상과 구독 블로그(`blogs.md`, 네이버 블로그)의 새 글 요약을 한곳에. 전체/유튜브/블로그·채널 필터, 채널 필터·검색·태그 클릭, '봤어요'·'♡ 좋아요' 표시. **새 글 / 봤어요 / 좋아요 / 전체** 칸: 봤어요를 누르면 봤어요 칸으로, 좋아요를 누르면 좋아요 칸으로 옮겨짐(되돌리기 가능) |
-| 내 아이디어 | 시황·유튜브 요약을 보다가 **＋ 아이디어**(오른쪽 아래 버튼, 카드·인포그래픽 위 버튼)나 체크포인트 옆 **＋ 담기**로 적어 둔 아이디어 모음. 진행 중/완료 체크, 고치기·삭제, 출처로 바로 이동, 출처별 보기·검색. 요약에서 자동으로 뽑은 체크포인트는 아래에 접어 둠 |
-| 플래너 | 육아휴직 3개월 플래너. **주간 체크**(목표별 요일 체크·한 줄 회고), **할 일**(아기와 함께·어린이집 적응·복직 준비 단계별), **주간 인포그래픽**(주간 달성률·목표별 막대·휴직 13주 흐름·누적). 위쪽 D-day와 '기간 설정'(휴직 시작·어린이집 입소·복직일). 앱에서는 `data/gallery.db`의 `leave_docs` 표에 저장(브라우저로 열면 그 브라우저에만) |
-| 관리 | 상태 모아 보기(수집·요약 도구·투자 시세·인포그래픽·블로그 보관·저장소), **바로 실행**(새 영상 확인·실패 다시 수집·자막 다시 받기·페이지 다시 만들기·시세 지금 받기·한투 점검·이름 목록), **설정**(자동 수집 켜기·시각, 재시도, 수집 범위, 자막, 블로그 보관량, 시세·뉴스·Yahoo 주기, 데이터 출처 켜고 끄기, 보이는 탭·첫 화면·화면 밝기), 채널별 수집 상태, 로그 보기. 앱에서만 동작 |
+## 여러 개를 섞고 싶다면
 
-## 투자 탭
+`tabs`에서 원하는 탭을 `true`로 바꾸고, `start_tab`에는 켜 둔 탭 하나를 적어요.
 
-- 시세: `scripts/market.py`가 **한국투자증권 Open API**(`scripts/kis.py`, 조회 전용)를 먼저 쓰고, 한투에서 못 받은 것만 Yahoo Finance(키 없음, 비공식, 15~20분 지연 가능)로 받아 `data/market-data.js`에 씀.
-  - 한투로 받는 것: 코스피·코스닥·코스피200(5분 일중 지수, 시장 전체 상승·하락 종목 수), 국내 종목(멀티종목 시세 30개씩, 관심종목은 1분봉 일중 선·250일 최고·최저), 미국 주식·ETF(현재가 상세, 관심종목은 5분봉), 해외지수·환율·美 국채·원자재·국고채(한투 해외지수 마스터에서 코드를 찾아서).
-  - 키: `kis.env.example`을 `kis.env`로 복사하고 `KIS_APP_KEY`·`KIS_APP_SECRET`(실전 앱키)을 넣기. 없으면 `../kis-autotrader/.env`도 찾아봄. `kis.env`는 git에 안 올라감.
-  - 접근토큰은 `data/kis-token.json`에 저장해 하루 한 번만 발급. 1분마다 약 100번 조회(초당 최대 12번 간격, 첫 실행만 관심종목 분봉 때문에 200번 안팎).
-  - 해외지수·환율·금리·원자재는 `scripts/kis.py`의 `OVERSEAS_WANT`에 한투 코드로 지정(원/유로·원/위안·달러인덱스는 한투 환율로 계산). 가상자산은 업비트 원화 시세(키 없음). 한투·업비트에 없는 美 2년·5년물, 천연가스만 Yahoo.
-  - 확인: `python3 scripts/market.py kis-check` — 토큰, 받은 종목 수, 해외지수 코드가 제대로 찾아졌는지(못 찾은 건 Yahoo로). 코드가 틀리면 `kis_codes.json`에 `{"^N225": ["W", "JP#NI225"]}`처럼 지정.
-- 뉴스: Google 뉴스 RSS(국내 증시 / 해외 증시 / 금리·환율·원자재 / 가상자산 / **관심종목**). 한 번에 한 분류씩, 1분 이상 간격을 두고 차례로 받고, 분류마다 기본 30분마다 새로 받음(관리 탭 '뉴스 갱신 주기'). 관심종목은 한글 이름 6개씩 묶어 검색해(제목에 이름이 있는 기사만) 30분 안에 전체가 한 바퀴. 각 화면 뉴스 칸에 그 시장 관심종목 기사가 종목 이름 태그로 섞여 나옴. 못 받은 분류는 지난 기사를 두고 5분 뒤 다시. 받은 기사는 `data/market.db`의 `news` 표에 쌓임(`news-state.json`에 분류별 받은 시각).
-- 주기: 앱에서 투자 탭을 보고 있는 동안 1분마다(한투). 뉴스는 30분, Yahoo로 받는 몇 종목은 3분마다(429를 받으면 15분 쉼). **R**로 바로 받기(15초 안에는 다시 받지 않음). 브라우저로 열면 파일만 1분마다 다시 읽어요.
-- 키보드: **1~5** 화면 전환, **R** 새로고침, **/** 명령줄. 명령줄·관심종목 칸에 한글 이름이나 코드를 치면 아래에 후보가 떠요(↑↓·Enter). 이름 목록은 한투 종목 마스터(코스피·코스닥·나스닥·뉴욕·아멕스)와 업비트 마켓 목록으로 일주일에 한 번 `data/market-names.js`에 만들어요(`python3 scripts/market.py names`).
-- 관심종목: 각 화면의 '＋ 추가' 칸 또는 상세 창의 ☆. `watchlist.json`을 직접 고쳐도 됨(kr / us / fx / cr). 터미널: `python3 scripts/market.py add kr 삼성전자`.
-- 종목 상세: **1일 · 1주 · 1달** × **캔들 / 선**(기본 캔들). 1주·1달·캔들은 누를 때만 받아 와요(`python3 scripts/market.py chart 005930.KS 1w`).
-- 선물 미결제약정: 국내 지수선물(코스피200·미니·코스닥150)은 한투 전광판 값을 장중 5분마다 `data/market.db`에 쌓아 추이를 만들고, 미국 선물은 CFTC 주간 자료(한투, 12시간마다). 확인: `python3 scripts/market.py oi`.
-- 히트맵 종목·업종·비중: `scripts/market.py`의 `BASKET_KR`·`BASKET_US`.
-- 한국 국고채 금리: 한투 키가 있으면 한투에서. 한투 없이 쓰려면 [한국은행 ECOS](https://ecos.bok.or.kr/api/) 인증키를 `settings.json`의 `"ecos_api_key"`에.
-- 색: 아침 시황 인포그래픽과 같은 톤 — 상승 로즈 · 하락 더스크(보라).
-
-```sh
-python3 scripts/market.py                     # 시세·뉴스 새로 받기
-python3 scripts/market.py add kr 005930 삼성전자
-python3 scripts/market.py remove us NVDA
-```
-
-## 투자 탭 · 부동산 (6)
-
-- `scripts/realestate.py`: 국토교통부 **아파트 매매 실거래가 상세**·**전월세 실거래가** API(공공데이터포털, 무료)를 관심 지역(시군구)마다 받아 `data/market.db`의 `re_trade`·`re_rent` 표에 쌓아요. 처음 넣은 지역은 최근 13개월을 한 번에, 그 뒤엔 이번 달·지난달만 6시간마다(지난 달들은 7일마다). 화면용은 `data/realestate-data.js`.
-- 화면: **관심 지역·단지**(시군구 검색해 넣기 → 그 지역 최근 1년 거래된 단지에서 관심단지 고르기), **관심단지 실거래**(관심단지만, 오늘 새로 신고된 것부터, 직전 거래 대비·신고가·해제·직거래 표시), **관심단지 타입별 시세**(전용면적별 최근 거래·최고가·1년 거래 수·전세 최근·전세가율, 누르면 거래 점그래프와 매매·전월세 내역), **지역 실거래 지수**(월별 평당 중위가격·거래량, 직접 계산), **부동산원 주간 아파트 매매가격지수**(R-ONE 키가 있을 때).
-- **매물·호가**는 공식 공개 API가 없어서(네이버 부동산·아실·아파트투미 등은 비공개, 긁어 오기는 이용약관 위반·차단) 앱 안에는 싣지 않고, 관심단지 카드·상세 창의 **매물·호가 ↗**로 네이버 부동산 단지 검색을 브라우저로 열어요.
-- 키: `keys.env.example`을 `keys.env`로 복사 → 공공데이터포털에서 '국토교통부_아파트 매매 실거래가 상세 자료'와 '국토교통부_아파트 전월세 실거래가 자료' 활용신청 후 일반 인증키(Decoding)를 `DATA_GO_KR_KEY=`에. 부동산원 지수는 R-ONE 인증키를 `REB_KEY=`에(선택). `keys.env`는 git에 안 올라감.
-- 관심 지역·단지는 `realestate.json`. 시군구 코드 목록 `scripts/re-sigungu.json`(budongsan-api, MIT). 점검: `python3 scripts/realestate.py check`.
-
-## 뉴스 스탠드 탭
-
-- `scripts/newsstand.py`가 Google 뉴스 한국판 RSS(면 6개: 경제·테크는 섹션 피드, AI·증시·세계 경제·SNS 화제는 검색 피드. 제목에 정치 낱말이 있는 기사·화제는 빼요 — `POLITICS`)와 Google 트렌드 한국 '지금 뜨는 검색어' RSS를 받아 그날 호를 `data/newsstand/YYYY-MM-DD.js`에, 목록을 `data/newsstand-index.js`에 써요. 키 없음.
-- 발행: 관리 탭 '발행 시각 (업데이트 주기)'(기본 `06:00` 하나 = 하루 한 번, `06:00, 12:00, 18:00`처럼 여러 개면 그때마다 오늘 호를 새로 찍어 2판·3판)이 지나면 맥 launchd(30분마다 깨는 `update.py --source schedule`)가 만들고, 앱에서 탭을 열었는데 오늘 호가 없으면 그때 만들어요(10~20초, 그동안 지난 호를 보여 줌). 첫 발행 시각 전에는 어제 호. 위쪽 '선정 기준'에 기사 고르는 방법, '↻ 오늘 호 다시 만들기'로 바로 새로 찍기.
-- 지난 호는 '지난 호 보관 기간'(기본 120일)만큼 남겨요. 관리 › 바로 실행 '뉴스 스탠드 오늘 호 다시 만들기', 관리 › 데이터 관리에 보관 현황, 로그 `newsstand.log`.
-- 글꼴은 `newsstand/fonts/`에 넣어 둬서 인터넷 없이도 보여요(배민 도현체·나눔명조 ExtraBold·나눔고딕, 모두 SIL OFL, @fontsource woff2 조각 약 5.5MB).
-- 쓰레드·X 인기글: X API는 유료(글 하나 읽는 데 약 $0.005), 쓰레드 공개글 검색은 Meta 앱 심사 승인이 필요해서 무료로 받을 공식 방법이 없어요. 그래서 '오늘의 화제'를 Google 트렌드 화제 검색어와 그 기사로 채워요.
-
-```sh
-python3 scripts/newsstand.py            # 오늘 호가 없으면 만들기
-python3 scripts/newsstand.py --force    # 오늘 호 다시 만들기
-```
-
-## 관리 탭 · settings.json
-
-- 설정은 모두 `settings.json` 한 곳에 저장돼요(관리 탭에서 바꾸거나 직접 고쳐도 됨). 항목·기본값·범위는 `scripts/common.py`의 `SETTINGS_SCHEMA`.
-- 스크립트(`update.py`, `market.py`, `fetch_blogs`, `blog_archive`)와 앱(자동 수집 launchd 시각)이 여기서 읽어요. 화면용 몇 가지는 `data/settings.js`로 옮겨 적어요.
-- 자동 수집 시각이나 켜짐을 바꾸면 앱이 launchd 예약을 바로 다시 등록해요. 메뉴의 '자동 업데이트' 토글도 같은 설정을 바꿔요.
-- 터미널: `python3 scripts/admin.py` (상태 요약), 앱은 `{action: "admin"}` → `scripts/admin.py --json`.
-- **데이터 관리**(`#admin/data`): `data/gallery.db`·`data/market.db` 현황(크기·건수·기간·마지막 기록)과 폴더 크기, 그리고 영상·글 표(날짜별 현황, 채널·시청 상태·날짜 필터, 열 클릭 정렬, 체크로 봤음 표시). 예전 '데이터 표' 탭 주소(`#db`)는 여기로 옮겨져요.
-- 사용설명서: `docs/manual.html`. 관리 탭의 '사용설명서' 칸에서 다운로드 폴더로 저장하거나 브라우저로 열어요.
-
-## 맥 앱
-
-`앱 만들기.command`를 더블클릭하면 `dist/데일리 갤러리.app`을 빌드하고 실행합니다(Apple Command Line Tools만 필요).
-
-- **탭별 업데이트 버튼** (각 탭 맨 위, 앱에서만 보임): 실행 중에는 버튼에 스피너가 돌고 다른 버튼은 잠깁니다.
-  - 유튜브 요약: **새 영상 확인·요약** — 툴바의 '지금 업데이트'와 같음(새 영상 수집 → 요약 → 모든 탭 갱신)
-  - 시황 인포그래픽 / 관리 › 데이터 관리의 표: **다시 읽기** — 영상 확인 없이 저장된 파일로 DB와 페이지만 다시 만듦(몇 초, `update.py --target rebuild`)
-  - 인포그래픽 자체는 Claude 예약 작업이 가져오므로 앱에서 새로 받아올 수는 없어요.
-- **수집·요약 실패 시**: 유튜브 요약 탭 위에 실패한 채널·영상과 이유(인터넷 끊김, 429 등)가 나오고 **실패한 것 다시 수집** 버튼이 생겨요(`update.py --target retry`: 실패한 채널만 다시 수집 + 남은 요약 처리).
-  - 자동 업데이트는 채널 수집이 실패하면 30분 간격으로 3번까지 알아서 다시 시도해요.
-  - 다시 성공하면 마지막으로 성공한 시각 이후 영상을 따라잡아요(최대 7일, `data/channel_state.json`).
-  - 요약에 실패한 영상은 대기열에 남아 다음 업데이트(또는 다시 수집)에서 다시 요약해요.
-- **지금 업데이트**(⌘U): 최근 24시간 새 영상 확인 → 요약 → 페이지 갱신. 실행 중에는 버튼에 스피너가 돌고(자동 실행 중일 때도 표시), 끝나면 페이지가 새로고침됩니다.
-- **더보기**: 자동 업데이트 켜기/끄기, channels.md 편집, 폴더 열기, 업데이트 기록, 오늘 인포그래픽(Claude) 열기
-- 아래 상태줄: 마지막 업데이트 시각, 자동 실행, Claude Code, 자막 도구(yt-dlp) 여부
-
-## 자동으로 돌아가는 순서 (한국시간)
-
-| 시각 | 무엇이 | 하는 일 |
+| 이름 | 탭 | 같이 켤 설정 |
 |---|---|---|
-| 06:50 | Claude 예약 작업 '매일 아침 투자시황 인포그래픽' (기존) | 인포그래픽 아티팩트를 오늘 내용으로 갱신 |
-| 08:00 · 16:30 | 맥 launchd (`local.dailygallery.update`, 앱이 등록) | `scripts/update.py`: 최근 24시간 새 영상 수집 → Claude Code(`claude -p`)로 요약 → 페이지 갱신. 잠자기·전원 꺼짐으로 놓치면 30분 간격 확인에서 따라잡음 |
-| 07:52 · 19:52 | Claude 예약 작업 '데일리 갤러리 인포그래픽 보관' | 그날 인포그래픽을 `infographics/날짜.html`로 저장. 맥에 Claude Code가 없어 남은 요약 대기분이 있으면 대신 요약 |
+| `invest` | 투자 | 없음 |
+| `news` | 뉴스 스탠드 | `auto_update`, `newsstand_auto` |
+| `yt` | 유튜브·블로그 | `auto_update`, `collect_youtube`, `collect_blogs` |
+| `ideas` | 내 아이디어 | 없음 |
+| `leave` | 플래너 | 없음 |
 
-자막: `brew install yt-dlp deno`를 설치하면 영상에서 실제로 말한 내용(자막)으로 요약합니다. 설명만으로 만든 최근 7일 요약도 업데이트 때 자막 기반으로 다시 만듭니다(한 번에 6개씩). 유튜브 요약 탭의 '자막 다시 받기' 버튼으로 설명 기반 요약 전부를 바로 다시 시도할 수도 있어요.
+## 더 알아보기
 
-자막 요청에는 브라우저의 유튜브 로그인 정보를 써서 요청 제한(429)을 줄입니다. `settings.json`의 `youtube_cookies_browser`로 정해요: `auto`(기본), `off`, 또는 `chrome`·`safari`·`whale` 등. Chrome 계열은 처음에 키체인 접근을 묻는 창이 뜰 수 있어요('항상 허용'). Safari는 앱(또는 python3)에 '전체 디스크 접근' 권한이 있어야 읽혀요.
+- [자세한 설명](docs/details.md): 탭별 기능, 키 발급, 데이터 구조, 명령어
+- [사용설명서](docs/manual.html): 앱의 관리 탭에서도 받을 수 있어요
+- [변경 기록](CHANGELOG.md)
 
-요약은 맥의 Claude Code로 합니다(Pro/Max 구독 로그인). 설치 후 터미널에서 `claude`를 한 번 실행해 로그인하세요. Claude Code가 없으면 영상은 '요약 대기'로 남고 Claude 예약 작업이 처리합니다.
-
-## 투자 기록 (data/market.db)
-
-선물 미결제약정처럼 날마다 쌓이는 것만 SQLite에 둡니다(`scripts/marketdb.py`). 시세·차트 캐시는 `data/*.json`.
-
-| 표 | 내용 |
-|---|---|
-| `kr_oi` | 국내 지수선물: 상품·날짜·시각별 미결제 합계, 근월물 미결제·코드·가격 |
-| `cot` | CFTC 주간: 상품·날짜별 미결제 합계, 투기 매수·매도, 헤지 매수·매도 |
-| `meta` | 마지막으로 받은 시각 |
-
-## 데이터베이스 (data/gallery.db)
-
-업데이트(`build.py`)할 때마다 요약 파일과 인포그래픽을 SQLite DB에 누적합니다. 파일이 지워져도 DB 행은 남고, '봤어요' 표시는 DB에만 저장돼 다시 빌드해도 유지됩니다.
-
-| 표 | 내용 |
-|---|---|
-| `videos` | 영상 1개당 1행: 날짜·채널·제목·주소·요약 출처·한줄 요약·요약 본문·태그·아이디어·`watched`/`watched_at`·`liked`/`liked_at` |
-| `video_tags`, `video_ideas` | 종목·키워드, 투자 아이디어 (영상별) |
-| `infographics` | 날짜별 시황 인포그래픽 |
-| `daily_summary` (뷰) | 날짜별 영상 수·요약 수·본 수 |
-| `leave_docs` | 플래너 탭: 기간 설정·목표·주간 체크·할 일(id별 JSON). 바뀔 때마다 `data/leave-data.js`로 옮겨 적음 |
-| `notes` | 내 아이디어: 내용·출처(영상/인포그래픽/메모)·담아온 문장·완료 여부. 바뀔 때마다 `notes/ideas.md`로도 옮겨 적음(git 백업) |
-
-```sh
-python3 scripts/db.py stats                  # 날짜별 누적 현황
-python3 scripts/db.py watch <영상ID> on|off   # 봤음 표시/해제
-python3 scripts/db.py csv                    # data/videos.csv로 내보내기 (엑셀용)
-```
-
-앱에서 누른 '봤어요'는 DB에 바로 저장됩니다. `index.html`을 브라우저로 열었을 때는 그 브라우저에만 저장돼요. DB Browser for SQLite 같은 도구로 `data/gallery.db`를 직접 열어볼 수도 있습니다.
-
-## 블로그 추가
-
-`blogs.md`에 한 줄 추가: `- 표시이름 | https://blog.naver.com/블로그아이디`
-새 글은 RSS로 확인하고 본문을 가져와 요약해요(본문을 못 가져오면 RSS 요약문으로). 유튜브와 같은 대기열·요약 폴더·DB를 쓰고, 글 ID는 `nb-블로그아이디-글번호`예요.
-
-## 블로그 지난 글 전체 보관 · 인사이트 노트
-
-`blogs.md`에서 블로그 줄 세 번째 칸에 `보관 2023-12-01`(또는 `보관 3년`)을 적으면:
-
-1. 그 날짜 이후 지난 글을 모두 원문으로 `archive/<블로그ID>/posts/`에 보관 (git에는 안 들어감)
-2. 글마다 짧은 요약(한줄·주장·예측·판단 기준·키워드)을 `archive/<블로그ID>/digests/`에 (Claude Code, haiku)
-3. 반기별 정리(`insights/<블로그ID>/periods/`)를 거쳐 인사이트 노트 `insights/<블로그ID>.md` 생성: 핵심 관점, 판단 기준 체크리스트, 주제별 관점 변화, 예측과 지금 확인할 것, 다시 읽어볼 글
-4. 이후 새 글도 보관·요약되고, 노트는 일주일에 한 번 새 글을 반영해 다시 만들어요
-
-업데이트할 때마다 조금씩(원문 120개, 요약 48개) 진행돼요. 한 번에 끝내려면 터미널에서 `python3 scripts/blog_archive.py --all` (몇 시간 걸릴 수 있음), 진행 상황은 `--status`.
-노트는 '유튜브·블로그' 탭 맨 위에서 펼쳐 볼 수 있어요.
-
-## 채널 추가
-
-`channels.md`에 한 줄 추가: `- 표시이름 | https://www.youtube.com/@핸들 |`
-채널ID는 비워둬도 첫 수집 때 자동으로 찾습니다. 쇼츠는 기본으로 제외합니다.
-
-## 폴더 구조
-
-```
-channels.md                  구독 채널 목록 (직접 편집)
-index.html                   갤러리 페이지
-infographics/YYYY-MM-DD.html 날짜별 시황 인포그래픽 스냅샷
-youtube/queue/<id>.json      요약 대기 영상 (요약되면 자동 정리)
-youtube/summaries/<날짜>/<id>.md  영상 요약 (직접 메모를 덧붙여도 됨)
-data/                        수집 기록·로그·페이지 데이터 (gallery-data.js)
-data/gallery.db              누적 데이터베이스 (영상·인포그래픽·봤음 표시)
-scripts/                     update.py(전체), fetch_youtube.py, summarize_local.py, build.py, db.py
-app/                         맥 앱 소스 (SwiftUI + WebKit)
-dist/                        빌드된 앱
-legacy/                      예전 퇴근없는 갤러리(Swift 앱) 코드와 빌드
-```
-
-## 직접 실행
-
-```sh
-python3 scripts/update.py                   # 앱의 '지금 업데이트'와 동일
-python3 scripts/fetch_youtube.py            # 새 영상 확인만
-python3 scripts/fetch_youtube.py --lookback 48   # 최근 48시간까지 확인
-python3 scripts/build.py                    # 페이지 데이터만 다시 만들기
-```
-
-요약은 투자 권유가 아니라 영상 내용을 정리한 메모입니다. 숫자·종목은 원본 영상으로 확인하세요.
-
-## 예전 일기 데이터
-
-예전 일기·댓글은 `~/Library/Application Support/AIDailyGallery/gallery.json`에 그대로 있고, 앱은 `legacy/dist/`에 있습니다.
+`kis.env`와 `keys.env`는 git에 올라가지 않아요. 키는 이 두 파일에만 넣으세요.
+시세와 요약은 참고용이고 투자 권유가 아니에요.
