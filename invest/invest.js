@@ -486,7 +486,7 @@
     if (!d || !d.quotes) return;
     M = d; NAME = {}; MUL = {}; FXSET = {};
     var c = d.config || {};
-    ["indices_kr", "indices_us", "indices_global", "rates_us", "rates_other", "fx", "cmdty", "crypto", "bond_etf", "basket_kr", "basket_us"].forEach(function (k) {
+    ["futures_kr", "indices_kr", "indices_us", "indices_global", "rates_us", "rates_other", "fx", "cmdty", "crypto", "bond_etf", "basket_kr", "basket_us"].forEach(function (k) {
       (c[k] || []).forEach(function (x) { NAME[x[0]] = x[1]; if (["rates_us", "rates_other", "fx", "cmdty", "crypto", "bond_etf"].indexOf(k) >= 0) FXSET[x[0]] = 1; });
     });
     (c.fx || []).forEach(function (x) { if (x[2] && x[2] !== 1) MUL[x[0]] = x[2]; });
@@ -617,7 +617,7 @@
     // 오른쪽 눈금 글자: 고가·저가·현재가·전일 종가 (겹치면 아래로 밀기)
     var lab = [{ y: Y(sp[mx]), t: "고 " + fmt(sp[mx], d), c: K.soft }, { y: Y(sp[mn]), t: "저 " + fmt(sp[mn], d), c: K.soft },
                { y: Y(sp[n - 1]), t: fmt(sp[n - 1], d), c: c, b: 1 }];
-    if (pc != null) lab.push({ y: yb, t: "전일 " + fmt(pc, d), c: K.ref });
+    if (pc != null) lab.push({ y: yb, t: (q.bn || "전일") + " " + fmt(pc, d), c: K.ref });
     lab.sort(function (a, b) { return a.y - b.y; });
     for (var li = 0; li < lab.length; li++) {
       lab[li].y = Math.max(lab[li].y, T + 4, li ? lab[li - 1].y + 12 : -1e9);
@@ -930,6 +930,34 @@
 
   // ---------------------------------------------------------------- 화면별 구성
   function cfg(k) { return (M && M.config && M.config[k]) || []; }
+  // ---------------------------------------------------------------- 지수선물: 밤·아침엔 '장전 분위기'(야간선물 먼저), 낮엔 주간 선물 먼저
+  function futNight() {  // 15:45~다음 날 08:45, 주말이면 야간 쪽을 먼저
+    var d = new Date(Date.now() + 9 * 3600e3), hm = d.getUTCHours() * 100 + d.getUTCMinutes(), w = d.getUTCDay();
+    return w === 0 || w === 6 || hm < 845 || hm >= 1545;
+  }
+  function futState(s, q) {
+    if (!q) return "자료 없음";
+    if (q.stale) return "지난 값";
+    if (/^KN-/.test(s)) return q.st === "open" ? "야간장 거래 중" : kst(q.t, true) + " 마감";
+    if (/^KF-/.test(s)) return q.st === "open" ? "거래 중" : q.st === "pre" ? "동시호가" : kst(q.t, true) + " 마감";
+    return q.st === "open" ? "거래 중" : "마감";
+  }
+  function futPanel(cls_, usFirst) {
+    var night = futNight(), us = ["ES=F", "NQ=F"], kn = ["KN-K200", "KN-KQ150"], kf = ["KF-K200", "KF-KQ150"];
+    var list = (usFirst ? us.concat(night ? kn : kf) : night ? kn.concat(us, kf) : kf.concat(us, kn)).filter(Q);
+    if (!list.length) return "";
+    var cards = list.map(function (s) {
+      var q = Q(s);
+      return '<div class="fut' + (q.stale ? " stale" : "") + '" data-sym="' + esc(s) + '"><div class="fh"><b>' + esc(nm(s)) + "</b><small>" + esc(futState(s, q)) + "</small></div>" +
+        '<div class="fp"><span class="num">' + price(s) + '</span><span class="chp num ' + cls(q.chp) + '">' + pct(q.chp) + "</span></div>" +
+        '<div class="fb">' + (q.exp ? '예상 <b class="num">' + fmt(q.exp, 2) + '</b> <span class="' + cls(q.expp) + '">' + pct(q.expp) + "</span>" : (q.bn ? "주간 종가 " : "전일 ") + '<span class="num">' + fmt(q.pc, 2) + "</span> · " + chg(s)) + "</div>" +
+        spark(s, 200, 34) + "</div>";
+    }).join("");
+    var side = ["KRW=X", "^SOX", "^VIX"].filter(Q).map(function (s) { var q = Q(s); return "<span>" + esc(nm(s)) + ' <b class="num">' + price(s) + '</b> <span class="num ' + cls(q.chp) + '">' + pct(q.chp) + "</span></span>"; }).join("");
+    var noKr = !usFirst && !list.some(function (s) { return /^K[FN]-/.test(s); });
+    return panel("FUT", night && !usFirst ? "장전 분위기 · 지수선물" : "지수선물", '<div class="futs">' + cards + '</div><div class="futx">' + side + "</div>" +
+      (noKr ? '<div class="ivnote">코스피200·코스닥150 선물은 한투 앱키가 있을 때 보여요.</div>' : ""), { cls: cls_, ex: "야간선물 18:00~06:00 · 누르면 차트" });
+  }
   function viewAll() {
     var ix = [{ title: "국내", rows: cfg("indices_kr") }, { title: "미국", rows: cfg("indices_us") }, { title: "아시아 · 유럽", rows: cfg("indices_global") }];
     var macro = [
@@ -939,7 +967,7 @@
       { title: "가상자산", rows: cfg("crypto").slice(0, 2) }];
     var sb = '<h4 style="margin:2px 0 4px;font-size:11px;color:' + K.soft + '">국내 대형주</h4>' + sectorBars(cfg("basket_kr")) +
       '<h4 style="margin:10px 0 4px;font-size:11px;color:' + K.soft + '">미국 대형주</h4>' + sectorBars(cfg("basket_us"));
-    return '<div id="iv-a"><div class="grid">' +
+    return '<div id="iv-a"><div class="grid">' + futPanel("c12") +
       panel("WEI", "세계 주요 지수", qtable(ix), { cls: "c7", np: true, ex: "클릭하면 상세" }) +
       panel("MAC", "환율 · 금리 · 원자재 · 코인", qtable(macro), { cls: "c5", np: true }) + "</div></div>" +
       infoPanel() +
@@ -1051,7 +1079,7 @@
   }
   function viewKR() {
     var b = cfg("basket_kr");
-    return '<div class="grid">' + cfg("indices_kr").map(function (x) { return '<div class="c4">' + indexCard(x[0], 420, 150) + "</div>"; }).join("") +
+    return '<div class="grid">' + cfg("indices_kr").map(function (x) { return '<div class="c4">' + indexCard(x[0], 420, 150) + "</div>"; }).join("") + futPanel("c12") +
       panel("HMAP", "국내 대형주 히트맵 · 칸 크기 = 시가총액 비중(대략)", heatmap(b, "kr"), { cls: "c8 hmp", np: true, ex: legend() }) +
       '<div class="c4 stack">' + panel("FX", "환율", miniStrip(["KRW=X", "JPYKRW=X", "EURKRW=X", "CNYKRW=X"])) +
       panel("BRD", "상승·하락 · 업종", marketBreadth() + breadth(b) + sectorBars(b)) + panel("MOV", "등락 상위", movers(b, 5)) + "</div>" +
@@ -1060,8 +1088,8 @@
   }
   function viewUS() {
     var b = cfg("basket_us"), main = ["^GSPC", "^IXIC", "^DJI", "^SOX"];
-    var rest = cfg("indices_us").map(function (x) { return x[0]; }).filter(function (s) { return main.indexOf(s) < 0; }).concat(["^TNX", "DX-Y.NYB"]);
-    return '<div class="grid">' + main.map(function (s) { return '<div class="c3">' + indexCard(s, 320, 130) + "</div>"; }).join("") +
+    var rest = cfg("indices_us").map(function (x) { return x[0]; }).filter(function (s) { return main.indexOf(s) < 0 && s !== "ES=F" && s !== "NQ=F"; }).concat(["^TNX", "DX-Y.NYB"]);
+    return '<div class="grid">' + main.map(function (s) { return '<div class="c3">' + indexCard(s, 320, 130) + "</div>"; }).join("") + futPanel("c12", true) +
       '<div class="c12">' + miniStrip(rest) + "</div>" +
       panel("HMAP", "미국 대형주 히트맵 · 칸 크기 = 시가총액 비중(대략)", heatmap(b, "us"), { cls: "c8 hmp", np: true, ex: legend() }) +
       '<div class="c4 stack">' + panel("BRD", "상승·하락 · 업종", breadth(b) + sectorBars(b)) + panel("MOV", "등락 상위", movers(b, 5)) +
@@ -1134,10 +1162,10 @@
     var errs = M && M.errors ? Object.keys(M.errors) : [];
     var left = Math.max(0, lastFetch() + periodMs() - Date.now());
     var upd = M && M.updated_at ? M.updated_at.slice(11, 19) : "—";
-    var nk = 0, ny = 0, nu = 0, K = (M && M.kis) || null;
+    var nk = 0, ny = 0, nu = 0, ki = (M && M.kis) || null;
     if (M && M.quotes) Object.keys(M.quotes).forEach(function (s) { var r = M.quotes[s].src; if (r === "kis") nk++; else if (r === "upbit") nu++; else ny++; });
-    var srcTxt = !M ? "" : K && K.on && !K.error ? '<span title="한투 호출 ' + (K.calls || 0) + '번">출처 <b style="color:' + K.hi + '">한투 ' + nk + "</b> · 업비트 " + nu + " · 야후 " + ny + "</span>"
-      : K && K.on && K.error ? '<span class="err" title="' + esc(K.error) + '">⚠ 한투 오류 → 야후로 받음 (' + esc(K.error.slice(0, 40)) + "…)</span>"
+    var srcTxt = !M ? "" : ki && ki.on && !ki.error ? '<span title="한투 호출 ' + (ki.calls || 0) + '번">출처 <b style="color:' + K.hi + '">한투 ' + nk + "</b> · 업비트 " + nu + " · 야후 " + ny + "</span>"
+      : ki && ki.on && ki.error ? '<span class="err" title="' + esc(ki.error) + '">⚠ 한투 오류 → 야후로 받음 (' + esc(ki.error.slice(0, 40)) + "…)</span>"
       : '<span title="kis.env에 한투 앱키를 넣으면 한투 시세를 먼저 써요">출처 야후 ' + ny + " · 한투 키 없음</span>";
     return light("KRX", "^KS11") + light("NYSE", "^GSPC") + light("선물", "ES=F") + srcTxt +
       '<span>기준 <b class="num" style="color:' + K.ink + '">' + esc(upd) + "</b> KST</span>" +
@@ -1150,7 +1178,7 @@
   function cd(ms) { var s = Math.ceil(ms / 1000); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
   function paintStatus() { var el = document.getElementById("iv-stat"); if (el) el.innerHTML = statusHtml(); }
   function tape() {
-    var syms = ["^KS11", "^KQ11", "^GSPC", "^IXIC", "^DJI", "^SOX", "^N225", "^HSI", "KRW=X", "^TNX", "CL=F", "GC=F", "KRW-BTC", "KRW-ETH"];
+    var syms = ["^KS11", "^KQ11", futNight() ? "KN-K200" : "KF-K200", "ES=F", "NQ=F", "^GSPC", "^IXIC", "^DJI", "^SOX", "^N225", "^HSI", "KRW=X", "^TNX", "CL=F", "GC=F", "KRW-BTC", "KRW-ETH"];
     var one = syms.filter(Q).map(function (s) {
       var q = Q(s), y = isYield(s);
       return '<span class="t num"><b>' + esc(nm(s)) + "</b>" + (y ? q.p.toFixed(3) + "%" : price(s)) + ' <span class="' + cls(q.chp) + '">' + (y ? bp(s) : pct(q.chp)) + "</span></span>";
@@ -1255,7 +1283,7 @@
     closeDetail();
     var w = inWatch(sym), m = mul(sym), y = isYield(sym), d = decOf(sym, q.p * m);
     var kr = /\.(KS|KQ)$/.test(sym);
-    var coin = /^KRW-/.test(sym);
+    var coin = /^KRW-/.test(sym), fut = /^K[FN]-/.test(sym);
     var link = kr ? "https://finance.naver.com/item/main.naver?code=" + sym.slice(0, 6) : coin ? "https://upbit.com/exchange?code=CRIX.UPBIT." + sym : "https://finance.yahoo.com/quote/" + encodeURIComponent(sym);
     var f = function (v) { return v == null ? "—" : y ? v.toFixed(3) + "%" : fmt(v * m, d); };
     var el = document.createElement("div"); el.id = "iv-dt";
@@ -1266,11 +1294,11 @@
       '</span><span class="seg">' + [["candle", "캔들"], ["line", "선"]].map(function (o) {
         return '<button data-ct="' + o[0] + '" class="' + (o[0] === ctype ? "on" : "") + '">' + o[1] + "</button>"; }).join("") +
       '</span><span class="rgi" id="iv-rgi"></span></div><div id="iv-dtc">' + bigChart(sym, 720, 240) + "</div>" +
-      "<dl>" + [["전일 종가", f(q.pc)], ["고가", f(q.hi)], ["저가", f(q.lo)], ["거래량", vol(q.vol)], ["52주 최고", f(q.h52)], ["52주 최저", f(q.l52)], ["상태", lightText(q.st)],
+      "<dl>" + [[q.bn ? "주간 종가" : "전일 종가", f(q.pc)], ["고가", f(q.hi)], ["저가", f(q.lo)], ["거래량", vol(q.vol)], ["52주 최고", f(q.h52)], ["52주 최저", f(q.l52)], ["상태", lightText(q.st)],
         ["기준 시각", kst(q.t, true) + (q.stale ? " (지난 값)" : "")], ["출처", q.src === "kis" ? "한국투자증권" : q.src === "upbit" ? "업비트" : "Yahoo Finance"],
         ["차트", q.sk === "d" ? "최근 20거래일 (일별)" : "오늘 일중 (5분)"]].map(function (x) { return "<div><dt>" + x[0] + "</dt><dd" + (x[0] === "차트" ? ' id="iv-rgk"' : "") + ">" + esc(x[1]) + "</dd></div>"; }).join("") + "</dl>" +
-      '<div class="act"><button data-tw class="' + (w ? "on" : "") + '">' + (w ? "★ 관심종목 (빼기)" : "☆ 관심종목에 넣기") + "</button>" +
-      '<a href="' + esc(link) + '" target="_blank" rel="noopener">' + (kr ? "네이버 증권 ↗" : coin ? "업비트 ↗" : "Yahoo Finance ↗") + '</a><span class="hint">Esc 닫기 · 통화 ' + esc(q.cur || "") + "</span></div></div></div>";
+      '<div class="act">' + (fut ? "" : '<button data-tw class="' + (w ? "on" : "") + '">' + (w ? "★ 관심종목 (빼기)" : "☆ 관심종목에 넣기") + "</button>" +
+      '<a href="' + esc(link) + '" target="_blank" rel="noopener">' + (kr ? "네이버 증권 ↗" : coin ? "업비트 ↗" : "Yahoo Finance ↗") + "</a>") + '<span class="hint">Esc 닫기 · 통화 ' + esc(q.cur || "") + "</span></div></div></div>";
     document.body.appendChild(el);
     showRange(sym, "1d");  // 기본: 오늘 캔들
     el.addEventListener("click", function (e) {

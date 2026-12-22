@@ -34,6 +34,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import DATA_DIR, INFOGRAPHIC_DIR, KST, ROOT, load_json, now_kst, save_json  # noqa: E402
 import common  # noqa: E402
 import kis  # noqa: E402
+import kisfut  # noqa: E402
 import marketdb  # noqa: E402
 
 OUT_JS = os.path.join(DATA_DIR, "market-data.js")
@@ -816,7 +817,7 @@ def save_watch(w):
 
 
 def config(watch):
-    return {"indices_kr": INDICES_KR, "indices_us": INDICES_US, "indices_global": INDICES_GLOBAL, "rates_us": RATES_US, "rates_other": RATES_OTHER,
+    return {"futures_kr": kisfut.SYMBOLS, "indices_kr": INDICES_KR, "indices_us": INDICES_US, "indices_global": INDICES_GLOBAL, "rates_us": RATES_US, "rates_other": RATES_OTHER,
             "fx": FX, "cmdty": CMDTY, "crypto": CRYPTO, "bond_etf": BOND_ETF, "basket_kr": BASKET_KR, "basket_us": BASKET_US,
             "watch": {k: watch.get(k, []) for k in ("kr", "us", "fx", "cr")}}
 
@@ -969,6 +970,14 @@ def refresh(watch=None):
         except Exception as e:  # noqa: BLE001
             kinfo["error"] = str(e)[:200]
         if not kinfo["error"]:
+            try:  # 국내 지수선물(주간·야간)
+                fq_, fe_ = kisfut.quotes(k)
+                quotes.update(fq_)
+                kinfo["errors"].update(fe_)
+                if fe_:
+                    log("국내 선물 실패: %s" % "; ".join("%s %s" % x for x in fe_.items()))
+            except Exception as e:  # noqa: BLE001
+                log("국내 선물 실패: %s" % e)
             try:
                 update_oi(k)
             except Exception as e:  # noqa: BLE001
@@ -1201,6 +1210,8 @@ def _ratio(a_bars, b_bars, mul_):
 
 
 def _kis_chart(k, sym, rng):
+    if re.match(r"^K[FN]-", sym):  # 국내 지수선물 주간·야간
+        return kisfut.chart(k, sym, rng)
     if sym in kis.KR_INDEX:
         code = kis.KR_INDEX[sym]
         if rng in ("1d", "1w"):
@@ -1266,7 +1277,7 @@ def get_chart(sym, rng):
                 src = "kis" if pts else None
     except Exception as e:  # noqa: BLE001
         err = str(e)[:140]
-    if not pts and sym not in NO_YAHOO and not UPBIT_RE.match(sym) and SRC["yahoo"]:
+    if not pts and sym not in NO_YAHOO and not UPBIT_RE.match(sym) and not re.match(r"^K[FN]-", sym) and SRC["yahoo"]:
         try:
             pts, kind, src = _yahoo_chart(sym, rng)
         except Exception as e:  # noqa: BLE001
