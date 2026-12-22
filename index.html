@@ -4,16 +4,28 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>데일리 갤러리 · 투자 아이디어 노트</title>
+<script>
+  // 화면 밝기: 시스템 설정 따라(system) · 라이트 · 다크. 그리기 전에 먼저 정해 깜빡임 없게 (관리 탭 '화면 밝기'·위쪽 버튼)
+  (function () {
+    var m = "system"; try { m = localStorage.getItem("dailyGallery.theme") || "system"; } catch (e) {}
+    var dark = m === "dark" || (m === "system" && window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+    document.documentElement.setAttribute("data-theme-mode", m);
+  })();
+</script>
 <style>
   :root {
     --bg: #f6f4ef; --panel: #ffffff; --ink: #1d1c1a; --muted: #6b6760; --line: #e4e0d8;
     --accent: #1f5f4a; --accent-soft: #e3efe9; --warn: #9a5b00; --warn-soft: #fbf0dc;
     --radius: 12px; --shadow: 0 1px 2px rgba(0,0,0,.04), 0 4px 16px rgba(0,0,0,.04);
   }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg: #161615; --panel: #1f1f1d; --ink: #ecebe7; --muted: #a29e96; --line: #33322f;
-            --accent: #6cc3a0; --accent-soft: #1f3a30; --warn: #e3b25c; --warn-soft: #3a2f1c; }
-  }
+  :root { color-scheme: light; }
+  :root[data-theme="dark"] { --bg: #161615; --panel: #1f1f1d; --ink: #ecebe7; --muted: #a29e96; --line: #33322f;
+          --accent: #6cc3a0; --accent-soft: #1f3a30; --warn: #e3b25c; --warn-soft: #3a2f1c; color-scheme: dark; }
+  .theme-btn { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line); background: var(--panel); color: var(--muted);
+               border-radius: 999px; padding: 4px 11px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .theme-btn:hover { color: var(--accent); border-color: var(--accent); }
+  .theme-btn b { font-size: 14px; line-height: 1; }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink);
          font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", system-ui, sans-serif; }
@@ -52,6 +64,9 @@
   @media (max-width: 640px) { .card { grid-template-columns: 1fr; } }
   .thumb { display: block; aspect-ratio: 16/9; border-radius: 8px; overflow: hidden; background: var(--line); }
   .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumb { position: relative; }
+  .thumb img.failing { visibility: hidden; }
+  .thumb.noimg::after { content: "▶"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 26px; color: var(--muted); }
   .meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
   .ch { background: var(--accent-soft); color: var(--accent); font-weight: 700; padding: 2px 8px; border-radius: 6px; }
   .badge { border: 1px solid var(--line); padding: 1px 7px; border-radius: 6px; }
@@ -212,10 +227,10 @@
   details.auto > summary { font-size: 14px; margin-bottom: 10px; }
   .warn { background: var(--warn-soft); color: var(--warn); padding: 8px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 14px; }
 </style>
-<link rel="stylesheet" href="leave/leave.css">
-<link rel="stylesheet" href="invest/invest.css?v=re2">
-<link rel="stylesheet" href="admin/admin.css?v=re1">
-<link rel="stylesheet" href="newsstand/newsstand.css?v=4">
+<link rel="stylesheet" href="leave/leave.css?v=th1">
+<link rel="stylesheet" href="invest/invest.css?v=th1">
+<link rel="stylesheet" href="admin/admin.css?v=th1">
+<link rel="stylesheet" href="newsstand/newsstand.css?v=5">
 </head>
 <body>
 <header>
@@ -230,6 +245,7 @@
       <a href="#admin" data-tab="admin">관리</a>
     </nav>
     <div class="status" id="status"></div>
+    <button class="theme-btn" id="theme-btn" type="button" title="화면 밝기 바꾸기 (시스템 → 라이트 → 다크)"></button>
   </div>
 </header>
 <main id="main"></main>
@@ -243,10 +259,10 @@
 <script src="data/leave-data.js"></script>
 <script src="leave/leave.js"></script>
 <script src="data/market-data.js"></script>
-<script src="invest/invest.js?v=re3"></script>
-<script src="admin/admin.js?v=re1"></script>
+<script src="invest/invest.js?v=th1"></script>
+<script src="admin/admin.js?v=th1"></script>
 <script src="data/newsstand-index.js" onerror="this.remove()"></script>
-<script src="newsstand/newsstand.js?v=3"></script>
+<script src="newsstand/newsstand.js?v=4"></script>
 <script>
 (function () {
   var G = window.GALLERY || { infographics: [], videos: [], fetch_status: null, built_at: "" };
@@ -597,7 +613,7 @@
     var blog = v.kind === "blog";
     var thumbHtml = blog
       ? '<a class="thumb blogthumb" href="' + esc(v.url) + '" target="_blank" rel="noopener"><span>블로그</span><b>' + esc(v.channel) + "</b></a>"
-      : '<a class="thumb" href="' + esc(v.url) + '" target="_blank" rel="noopener"><img loading="lazy" src="https://i.ytimg.com/vi/' + encodeURIComponent(v.id) + '/mqdefault.jpg" alt=""></a>';
+      : '<a class="thumb" href="' + esc(v.url) + '" target="_blank" rel="noopener"><img loading="lazy" data-vid="' + esc(v.id) + '" src="https://i.ytimg.com/vi/' + encodeURIComponent(v.id) + '/mqdefault.jpg" alt=""></a>';
     var src = v.status === "pending" ? '<span class="badge pending">요약 대기 중</span>'
       : v.source === "transcript" ? '<span class="badge">자막 기반 요약</span>'
       : v.source === "post" ? '<span class="badge">본문 기반 요약</span>'
@@ -920,8 +936,65 @@
     var c = window.SETTINGS || {}, t = c.start_tab || "invest";
     return t === "db" || (c.tabs && c.tabs[t] === false) ? "invest" : t;
   }
+  // ---------- 유튜브 썸네일 다시 받기 ----------
+  // 앱을 켜 둔 채 잠자기·와이파이 바뀜 직후엔 썸네일 요청이 실패해 깨진 그림으로 남았음 →
+  // 실패하면 다른 주소(img.youtube.com · hqdefault)로 몇 번 다시, 그래도 안 되면 ▶ 자리표시. 인터넷이 돌아오면 또 다시.
+  var THUMB_URLS = ["https://i.ytimg.com/vi/ID/mqdefault.jpg", "https://img.youtube.com/vi/ID/mqdefault.jpg", "https://i.ytimg.com/vi/ID/hqdefault.jpg"];
+  function thumbRetry(img, n) {
+    img.dataset.retry = n;
+    img.src = THUMB_URLS[n % THUMB_URLS.length].replace("ID", encodeURIComponent(img.dataset.vid)) + (n >= THUMB_URLS.length ? "?r=" + Date.now() : "");
+  }
+  document.addEventListener("error", function (e) {
+    var img = e.target;
+    if (!img || img.tagName !== "IMG" || !img.dataset || !img.dataset.vid) return;
+    var n = +(img.dataset.retry || 0) + 1, box = img.parentNode;
+    img.classList.add("failing");
+    if (n > 5) { if (box) box.classList.add("noimg"); return; }
+    setTimeout(function () { if (img.isConnected) thumbRetry(img, n); }, n === 1 ? 200 : 2500 * n);
+  }, true);
+  document.addEventListener("load", function (e) {
+    var img = e.target;
+    if (img && img.tagName === "IMG" && img.dataset && img.dataset.vid) { img.classList.remove("failing"); if (img.parentNode) img.parentNode.classList.remove("noimg"); }
+  }, true);
+  function retryFailedThumbs() {
+    document.querySelectorAll(".thumb img.failing").forEach(function (img) { if (img.parentNode) img.parentNode.classList.remove("noimg"); thumbRetry(img, 0); });
+  }
+  window.addEventListener("online", retryFailedThumbs);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) retryFailedThumbs(); });
+
+  // ---------- 화면 밝기 (system / light / dark) ----------
+  var THEME_LABEL = { system: ["◐", "자동"], light: ["☀", "라이트"], dark: ["☾", "다크"] };
+  var darkMQ = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function themeMode() { return document.documentElement.getAttribute("data-theme-mode") || "system"; }
+  function applyTheme(mode, persist) {
+    mode = THEME_LABEL[mode] ? mode : "system";
+    var dark = mode === "dark" || (mode === "system" && darkMQ && darkMQ.matches);
+    var root = document.documentElement, before = root.getAttribute("data-theme");
+    root.setAttribute("data-theme", dark ? "dark" : "light");
+    root.setAttribute("data-theme-mode", mode);
+    try { localStorage.setItem("dailyGallery.theme", mode); } catch (e) {}
+    var b = document.getElementById("theme-btn"), L = THEME_LABEL[mode];
+    if (b) { b.innerHTML = "<b>" + L[0] + "</b>" + L[1]; b.title = "화면 밝기: " + (mode === "system" ? "시스템 설정 따라 (지금 " + (dark ? "다크" : "라이트") + ")" : L[1]) + " · 누르면 바뀌어요"; }
+    if (persist && native) {  // 관리 탭 설정(settings.json)에도 저장
+      window.webkit.messageHandlers.gallery.postMessage({ action: "admin", req: 990000 + Math.floor(Math.random() * 9999), payload: { op: "save", values: { theme: mode } } });
+      window.SETTINGS = Object.assign(window.SETTINGS || {}, { theme: mode });
+    }
+    if (before !== root.getAttribute("data-theme")) window.dispatchEvent(new CustomEvent("gallerytheme", { detail: { theme: root.getAttribute("data-theme") } }));
+  }
+  window.galleryTheme = applyTheme;
+  if (darkMQ) { var onMQ = function () { if (themeMode() === "system") applyTheme("system"); }; if (darkMQ.addEventListener) darkMQ.addEventListener("change", onMQ); else if (darkMQ.addListener) darkMQ.addListener(onMQ); }
+  document.getElementById("theme-btn").addEventListener("click", function () {
+    var order = ["system", "light", "dark"], next = order[(order.indexOf(themeMode()) + 1) % 3];
+    applyTheme(next, true);
+  });
+  // 앱에서는 관리 탭 설정(settings.json)이 기준, 브라우저로 열면 이 브라우저에 저장한 값
+  applyTheme(native ? ((window.SETTINGS && window.SETTINGS.theme) || themeMode()) : themeMode());
+  // 테마가 바뀌면 지금 탭을 다시 그림 (투자 탭 차트 색은 그릴 때 정해져서)
+  window.addEventListener("gallerytheme", function () { route(true); });
+
   window.applyGallerySettings = function (c) {
-    if (c) window.SETTINGS = Object.assign(window.SETTINGS || {}, { tabs: c.tabs, start_tab: c.start_tab, market_period_sec: c.market_period_sec, market_background: c.market_background });
+    if (c) window.SETTINGS = Object.assign(window.SETTINGS || {}, { tabs: c.tabs, start_tab: c.start_tab, market_period_sec: c.market_period_sec, market_background: c.market_background, theme: c.theme });
+    if (c && c.theme && native && c.theme !== themeMode()) applyTheme(c.theme);
     var tabs = (window.SETTINGS && window.SETTINGS.tabs) || {};
     document.querySelectorAll("nav a[data-tab]").forEach(function (a) { var k = a.getAttribute("data-tab"); a.hidden = k !== "admin" && tabs[k] === false; });
   };

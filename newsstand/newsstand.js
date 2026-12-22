@@ -9,7 +9,7 @@
   var native = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.gallery);
   var ED = {}, want = null, building = false, buildMsg = "", tried = {}, reqN = 900000, pend = {};
   var WD = ["일", "월", "화", "수", "목", "금", "토"];
-  var FORMAT = 3;  // scripts/newsstand.py의 FORMAT과 같게. 오늘 호가 예전 형식이면 다시 만든다
+  var FORMAT = 4;  // scripts/newsstand.py의 FORMAT과 같게. 오늘 호가 예전 형식이면 다시 만든다
 
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function $(id) { return document.getElementById(id); }
@@ -64,7 +64,9 @@
     if (!t) return "";
     return t.slice(0, 10) === day ? t.slice(11, 16) : (+t.slice(5, 7)) + "." + (+t.slice(8, 10)) + " " + t.slice(11, 16);
   }
-  function link(x, cls) { return '<a class="' + (cls || "") + '" href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(x.title) + "</a>"; }
+  // 외국어 기사·화제는 한국어로 옮겨 보여 주고 원문은 작게(마우스를 올리면 전체)
+  function link(x, cls) { return '<a class="' + (cls || "") + '" href="' + esc(x.url) + '" target="_blank" rel="noopener"' + (x.title_orig ? ' title="원문: ' + esc(x.title_orig) + '"' : "") + ">" + esc(x.title) + "</a>" + (x.title_orig ? ' <span class="ns-tr">번역</span>' : ""); }
+  function term(x) { return esc(x.term) + (x.term_orig ? ' <span class="ns-orig" title="원문 검색어">' + esc(x.term_orig) + "</span>" : ""); }
   function meta(x, day) { return '<span class="ns-meta">' + esc(x.source || "") + (x.t ? " · " + esc(hm(x.t, day)) : "") + "</span>"; }
   function img(src, cls) { return src ? '<img class="' + cls + '" src="' + esc(src) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">' : ""; }
   function related(x, n) {
@@ -113,10 +115,10 @@
     if (!tr.length) return '<div class="ns-kicker">오늘의 화제</div><p class="ns-empty">화제 검색어를 받지 못했어요.</p>';
     var top = tr[0], pic = top.picture || ((top.news[0] || {}).picture);
     return '<div class="ns-kicker">오늘의 화제 <small>지금 뜨는 검색어</small></div>' +
-      '<div class="ns-buzz-top">' + img(pic, "ns-pic") + '<div class="ns-term">1. ' + esc(top.term) + "</div>" + '<span class="ns-meta">' + traffic(top.traffic) + "</span>" +
+      '<div class="ns-buzz-top">' + img(pic, "ns-pic") + '<div class="ns-term">1. ' + term(top) + "</div>" + '<span class="ns-meta">' + traffic(top.traffic) + "</span>" +
       (top.news[0] ? '<div class="ns-buzz-news">' + link(top.news[0]) + ' <span class="ns-meta">' + esc(top.news[0].source) + "</span></div>" : "") + "</div>" +
       '<ol class="ns-rank" start="2">' + tr.slice(1).map(function (x) {
-        return "<li><b>" + esc(x.term) + '</b> <span class="ns-meta">' + traffic(x.traffic) + "</span>" + (x.news[0] ? "<div>" + link(x.news[0]) + "</div>" : "") + "</li>";
+        return "<li><b>" + term(x) + '</b> <span class="ns-meta">' + traffic(x.traffic) + "</span>" + (x.news[0] ? "<div>" + link(x.news[0]) + "</div>" : "") + "</li>";
       }).join("") + "</ol>" + '<a href="#" class="ns-more" data-ns-jump="ns-buzz">화제 깊이 보기 ›</a>';
   }
   function sectionsBlock(ed, day) {
@@ -135,7 +137,7 @@
     return '<section class="ns-buzz" id="ns-buzz"><h2 class="ns-h">오늘의 화제 · 깊이 보기 <small>사람들이 지금 많이 찾는 것과 그 기사</small></h2><div class="ns-cards">' +
       tr.map(function (x, i) {
         var pic = x.picture || (x.news[0] || {}).picture;
-        return '<article class="ns-card">' + img(pic, "ns-cpic") + '<div class="ns-cbody"><div class="ns-term"><span class="ns-no">' + ((ed.trends || []).indexOf(x) + 1) + "</span>" + esc(x.term) +
+        return '<article class="ns-card">' + img(pic, "ns-cpic") + '<div class="ns-cbody"><div class="ns-term"><span class="ns-no">' + ((ed.trends || []).indexOf(x) + 1) + "</span>" + term(x) +
           '</div><span class="ns-meta">' + traffic(x.traffic) + "</span><ul>" + x.news.slice(0, 3).map(function (n) { return "<li>" + link(n) + ' <span class="ns-meta">' + esc(n.source) + "</span></li>"; }).join("") + "</ul></div></article>";
       }).join("") + "</div></section>";
   }

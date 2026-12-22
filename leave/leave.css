@@ -1,6 +1,6 @@
 /* 플래너 탭 (leave.js). 색·모서리는 index.html의 --bg --panel --ink --muted --line --accent --accent-soft를 그대로 쓴다. */
 #lv { --lv-terra: #b8664a; word-break: keep-all; overflow-wrap: break-word; }
-@media (prefers-color-scheme: dark) { #lv { --lv-terra: #d98c6e; } }
+[data-theme="dark"] #lv { --lv-terra: #d98c6e; }
 #lv .lv-top { margin-bottom: 14px; }
 #lv .lv-range { margin-left: auto; color: var(--muted); font-size: 13px; }
 .lv-dd { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }

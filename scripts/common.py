@@ -132,6 +132,9 @@ SETTINGS_SCHEMA = [
     {"key": "tabs", "group": "화면", "label": "보이는 탭", "type": "tabs", "default": {"invest": True, "news": True, "yt": True, "ideas": True, "leave": True},
      "options": [["invest", "투자"], ["news", "뉴스 스탠드"], ["yt", "유튜브·블로그"], ["ideas", "내 아이디어"], ["leave", "플래너"]],
      "help": "관리 탭은 항상 보여요."},
+    {"key": "theme", "group": "화면", "label": "화면 밝기", "type": "select", "default": "system", "options": ["system", "light", "dark"],
+     "labels": {"system": "시스템 설정 따라 (맥 라이트·다크 모드)", "light": "라이트", "dark": "다크"},
+     "help": "모든 탭(투자 탭 포함)에 같이 적용돼요. 위쪽 오른쪽 ◐ 버튼으로도 바꿀 수 있어요."},
     {"key": "start_tab", "group": "화면", "label": "앱을 열 때 첫 화면", "type": "select", "default": "invest",
      "options": ["invest", "news", "yt", "ideas", "leave"]},
 ]

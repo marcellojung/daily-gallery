@@ -114,3 +114,7 @@
   .ns-mast h1 { font-size: 40px; }
 }
 @media (max-width: 640px) { .ns-secs, .ns-subs { grid-template-columns: 1fr; } .ns-cols { column-count: 1; } }
+
+/* 외국어를 한국어로 옮긴 표시 */
+.ns-tr { display: inline-block; font: 600 10.5px/1.5 -apple-system, "Apple SD Gothic Neo", sans-serif; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; vertical-align: 1px; }
+.ns-orig { font: 400 12px -apple-system, sans-serif; color: var(--muted); margin-left: 4px; }
