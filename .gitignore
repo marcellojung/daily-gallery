@@ -30,6 +30,10 @@ notes/ideas.md
 kis.env
 # 공공데이터포털·부동산원 인증키 (투자 탭 부동산)
 keys.env
+# 내 설정·관심종목·관심 지역과 단지 (앱에서 바꾸면 저장됨, 없으면 기본값으로 시작)
+/settings.json
+/watchlist.json
+/realestate.json
 
 # 뉴스 스탠드 글꼴 파일(woff2, 약 5.5MB) — 저장소에 올리지 않음. 없으면 기본 글꼴로 보임
 newsstand/fonts/

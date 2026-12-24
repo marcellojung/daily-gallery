@@ -173,6 +173,7 @@ python3 scripts/newsstand.py --force    # 오늘 호 다시 만들기
 ## 관리 탭 · settings.json
 
 - 설정은 모두 `settings.json` 한 곳에 저장돼요(관리 탭에서 바꾸거나 직접 고쳐도 됨). 항목·기본값·범위는 `scripts/common.py`의 `SETTINGS_SCHEMA`.
+- `settings.json`·`watchlist.json`·`realestate.json`은 내 설정과 관심 목록이라 git에 올리지 않아요. 없으면 기본값으로 시작하고, 앱에서 바꾸면 만들어져요.
 - 스크립트(`update.py`, `market.py`, `fetch_blogs`, `blog_archive`)와 앱(자동 수집 launchd 시각)이 여기서 읽어요. 화면용 몇 가지는 `data/settings.js`로 옮겨 적어요.
 - 자동 수집 시각이나 켜짐을 바꾸면 앱이 launchd 예약을 바로 다시 등록해요. 메뉴의 '자동 업데이트' 토글도 같은 설정을 바꿔요.
 - 터미널: `python3 scripts/admin.py` (상태 요약), 앱은 `{action: "admin"}` → `scripts/admin.py --json`.

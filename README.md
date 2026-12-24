@@ -27,7 +27,7 @@ git clone https://github.com/marcellojung/daily-gallery.git
 cd daily-gallery
 ```
 
-**2. 기능 고르기**: 아래에서 하나를 골라 `settings.json`에 통째로 붙여 넣고, 한 번 실행해요. 전부 쓴다면 건너뛰세요.
+**2. 기능 고르기**: 아래에서 하나를 골라 이 폴더에 `settings.json` 파일을 만들어 통째로 붙여 넣고, 한 번 실행해요. 전부 쓴다면 건너뛰세요.
 
 ```sh
 python3 scripts/admin.py   # 고른 설정을 화면에 반영
