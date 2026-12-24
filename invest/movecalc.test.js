@@ -60,6 +60,14 @@ test("대출 참고금액", () => {
   eq(r({ region: "outreg", own: "none", low: true, market: 80001 }).ltv, 40); eq(r({ region: "outreg", low: true, first: true }).notes.length, 2);
   eq(r({ region: "metro", regulated: true, appraised: 80000 }).amount, 32000); eq(r({ region: "metro", regulated: true, dsr: 10000 }).by, "dsr");
 });
+test("관심단지 실거래 고르기", () => {
+  const g = M.picks([{ lawd: "11710", seq: "11710-1", name: "가단지", types: [
+    { type: 85, area: 84.98, last: ["2026-11-25", 287000, 16, "", false], monthly: [["2026-10", 284000, 5], ["2026-11", 286500.5, 4]] },
+    { type: 59, area: 59, last: null, monthly: [] }, { type: 110, area: 110.4, last: ["2026-04-24", 320000, 18, "", false], monthly: [] }] },
+  { lawd: "11710", name: "거래 없음", types: [] }]);
+  eq(g.length, 1); eq(g[0].items.length, 2); eq(g[0].items[0].key, "11710|11710-1|85"); eq(g[0].items[0].price, 287000);
+  eq(g[0].items[0].median.price, 286501); eq(g[0].items[1].median, null); eq(M.picks(undefined).length, 0);
+});
 test("금리 0%와 빈 입력", () => {
   eq(M.monthly(36000, 0, 30), 1000000); eq(M.principal(1000000, 0, 30), 36000);
   eq(M.run({}, C).errors.length, 2); ok(M.run({ ...EX, rate: "" }, C).errors.length === 1);

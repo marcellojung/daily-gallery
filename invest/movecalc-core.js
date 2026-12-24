@@ -93,6 +93,16 @@
     return { events: ev, start: n(o.cash), end: bal, extra: Math.max(0, -min), at: min < 0 ? at : null };
   }
 
+  // 관심단지 실거래(scripts/realestate.py의 complexes) → 고를 수 있는 단지·타입. 해제된 거래는 last·monthly에서 이미 빠져 있다
+  function picks(complexes) {
+    return (complexes || []).map(function (c) {
+      return { name: c.name, items: (c.types || []).filter(function (t) { return t.last; }).map(function (t) {
+        var m = (t.monthly || [])[(t.monthly || []).length - 1];
+        return { key: [c.lawd, c.seq || c.name, t.type].join("|"), name: c.name, area: t.area, date: t.last[0], price: t.last[1], floor: t.last[2], median: m ? { ym: m[0], price: Math.round(m[1]), n: m[2] } : null };
+      }) };
+    }).filter(function (c) { return c.items.length; });
+  }
+
   // 전체. i는 화면에서 모은 입력값
   function run(i, C) {
     var out = { errors: [] };
@@ -125,7 +135,7 @@
     return out;
   }
 
-  var API = { fee: fee, acqTax: acqTax, monthly: monthly, principal: principal, dsr: dsr, loanRef: loanRef, schedule: schedule, run: run };
+  var API = { fee: fee, acqTax: acqTax, monthly: monthly, principal: principal, dsr: dsr, loanRef: loanRef, schedule: schedule, picks: picks, run: run };
   root.MoveCore = API;
   if (typeof module !== "undefined" && module.exports) module.exports = API;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -55,15 +55,58 @@
       : money(k, label)) + '<div class="mv-ao">' + seg(k + "Mode", [["auto", "자동"], ["direct", "직접"]]) + (on ? extra || "" : "") + "</div>" + (on ? '<p class="mv-n" data-mv-note="' + k + '"></p>' : "") + "</div>";
   }
 
+  // ---------------------------------------------------------------- 관심단지 실거래가로 채우기 (고를 때만 넣고, 새 거래가 올라와도 적힌 값은 바꾸지 않는다)
+  var PICK = { sell: "sellPrice", buy: "buyPrice" };
+  function groups() { return CORE.picks(KIT.deals ? KIT.deals() : []); }
+  function picked(side) { var k = S[side + "Cx"], hit = null; if (k) groups().forEach(function (g) { g.items.forEach(function (x) { if (x.key === k) hit = x; }); }); return hit; }
+  function pickInner(side) {
+    var gs = groups(), cur = S[side + "Cx"] || "";
+    if (!gs.length) return '<p class="mv-n">실거래가 화면에서 관심단지를 넣으면 최근 거래가로 채울 수 있어요.</p>';
+    return '<label class="mv-f"><span>관심단지 실거래가로 채우기</span><select data-mv-cx="' + side + '"><option value="">' + (cur && !picked(side) ? "전에 고른 단지의 거래가 없어요" : "단지와 타입을 고르세요") + "</option>" + gs.map(function (g) {
+      return '<optgroup label="' + esc(g.name) + '">' + g.items.map(function (x) {
+        return '<option value="' + esc(x.key) + '"' + (x.key === cur ? " selected" : "") + ">" + esc(g.name + " " + Math.round(x.area) + "㎡ (" + KIT.pyeong(x.area) + "평형) · " + eok(x.price)) + "</option>";
+      }).join("") + "</optgroup>";
+    }).join("") + '</select></label><p class="mv-n" data-mv-cxn="' + side + '"></p>';
+  }
+  function pick(side) { return '<div class="mv-pick" data-mv-pick="' + side + '">' + pickInner(side) + "</div>"; }
+  function pickNote(side) {
+    var x = picked(side); if (!x) return "";
+    var now = num(S[PICK[side]]), m = x.median, dt = x.date.replace(/-/g, ".");
+    function use(kind, v, t) { return now === v ? "" : ' <button type="button" class="mv-l2" data-mv-fill="' + side + "|" + kind + '">' + t + "</button>"; }
+    return "마지막 거래 " + dt + " · " + x.floor + "층 · " + eok(x.price) + use("last", x.price, "이 값으로") +
+      (m && m.n > 1 ? "<br>" + +m.ym.slice(5) + "월 중위가 " + eok(m.price) + " (" + m.n + "건)" + use("median", m.price, "이 값으로") : "") +
+      (now !== x.price && !(m && now === m.price) ? "<br>지금 적힌 값은 실거래가와 달라요." : "");
+  }
+  function fill(side, kind) {
+    var x = picked(side); if (!x) return;
+    var k = PICK[side], was = S[k];
+    S[k] = String(kind === "median" && x.median ? x.median.price : x.price);
+    if (side === "buy") {
+      S.big = x.area > 85 ? "1" : "";
+      if (S.market && S.market === was) S.market = "";  // 시가를 예전 매수가와 똑같이 적어 뒀다면 새 매수가를 따라가게
+    }
+    if (R) stale = true; save(); paint();
+  }
+  // 실거래 자료를 새로 받았을 때: 고르는 목록만 바꾼다
+  var sig = "";
+  function pickSig() { return JSON.stringify(groups()); }
+  function refresh() {
+    var now = pickSig(), el = document.getElementById("iv-mv"); if (!el || now === sig) return;
+    if (document.activeElement && document.activeElement.hasAttribute("data-mv-cx")) return;  // 고르는 중이면 다음에
+    sig = now;
+    el.querySelectorAll("[data-mv-pick]").forEach(function (b) { b.innerHTML = pickInner(b.getAttribute("data-mv-pick")); });
+    live();
+  }
+
   // ---------------------------------------------------------------- 화면
   function sellPanel() {
-    return panel("1", "현재 집", '<div class="mv-g">' + money("sellPrice", "예상 매도가") + money("oldLoan", "기존 대출 잔액") + "</div>" +
+    return panel("1", "현재 집", pick("sell") + '<div class="mv-g">' + money("sellPrice", "예상 매도가") + money("oldLoan", "기존 대출 잔액") + "</div>" +
       auto("sellFee", "매도 중개보수", check("sellVat", "부가세 10%")) +
       '<div class="mv-g">' + money("prepay", "중도상환수수료") + money("gainTax", "양도세") + money("sellEtc", "기타") + "</div>", { cls: "mv-p" });
   }
   function buyPanel() {
     var heavy = S.homes !== "1" && S.homes !== "2t";
-    return panel("2", "새집", '<div class="mv-g">' + money("buyPrice", "매수가") + select("homes", "취득 후 주택 수", [["1", "1주택"], ["2t", "일시적 2주택"], ["2", "2주택"], ["3", "3주택"], ["4", "4주택 이상"]]) + "</div>" +
+    return panel("2", "새집", pick("buy") + '<div class="mv-g">' + money("buyPrice", "매수가") + select("homes", "취득 후 주택 수", [["1", "1주택"], ["2t", "일시적 2주택"], ["2", "2주택"], ["3", "3주택"], ["4", "4주택 이상"]]) + "</div>" +
       auto("tax", "취득세 (지방교육세·농특세 포함)", seg("big", [["", "85㎡ 이하"], ["1", "85㎡ 초과"]]) + (heavy ? check("adjusted", "조정대상지역") : "")) +
       auto("buyFee", "매수 중개보수", check("buyVat", "부가세 10%")) +
       '<div class="mv-g">' + money("legal", "등기·법무") + money("moving", "이사") + money("interior", "인테리어") + money("buyEtc", "기타") + "</div>", { cls: "mv-p" });
@@ -152,6 +195,7 @@
       C.sources.map(function (s) { return '<a href="' + esc(encodeURI(s[1])) + '" target="_blank" rel="noopener">' + esc(s[0]) + " ↗</a>"; }).join(" · ") + "</div>";
   }
   function inner() {
+    sig = pickSig();
     return '<div class="mv-w"><div class="mv-in">' + sellPanel() + buyPanel() + loanPanel() + dsrPanel() + refPanel() + planPanel() + '</div><div class="mv-out">' + bar() + '<div id="mv-res">' + result() + "</div></div></div>" + foot();
   }
   function html() { setTimeout(live, 0); return '<div id="iv-mv">' + inner() + "</div>"; }
@@ -159,7 +203,7 @@
   // 다시 그리기: 쓰던 칸으로 돌아간다
   function paint() {
     var el = document.getElementById("iv-mv"); if (!el) return;
-    var ae = document.activeElement, at = ae && el.contains(ae) ? ["data-mv", "data-mv-seg", "data-mv-do"].filter(function (a) { return ae.hasAttribute(a); })[0] : null, v = at && ae.getAttribute(at);
+    var ae = document.activeElement, at = ae && el.contains(ae) ? ["data-mv", "data-mv-cx", "data-mv-seg", "data-mv-do"].filter(function (a) { return ae.hasAttribute(a); })[0] : null, v = at && ae.getAttribute(at);
     el.innerHTML = inner(); live();
     if (at) { var f = el.querySelector("[" + at + '="' + v + '"]'); if (f) f.focus({ preventScroll: true }); }
   }
@@ -168,6 +212,7 @@
   function live() {
     var el = document.getElementById("iv-mv"); if (!el) return;
     el.querySelectorAll("[data-mv-h]").forEach(function (h) { var v = num(S[h.getAttribute("data-mv-h")]); h.textContent = v >= 10000 ? eok(v) : ""; });
+    el.querySelectorAll("[data-mv-cxn]").forEach(function (p) { p.innerHTML = pickNote(p.getAttribute("data-mv-cxn")); });
     function put(k, v, note) {
       var o = el.querySelector('[data-mv-auto="' + k + '"]'), t = el.querySelector('[data-mv-note="' + k + '"]');
       if (o) o.textContent = v ? comma(v) : "—"; if (t) t.textContent = note;
@@ -201,6 +246,7 @@
   document.addEventListener("click", function (e) {
     if (!mine(e)) return;
     var b = e.target.closest("[data-mv-do]"); if (b) { doIt(b.getAttribute("data-mv-do")); return; }
+    var f = e.target.closest("[data-mv-fill]"); if (f) { var a = f.getAttribute("data-mv-fill").split("|"); fill(a[0], a[1]); return; }
     var s = e.target.closest("[data-mv-seg]"); if (!s) return;
     var p = s.getAttribute("data-mv-seg").split("|"); if (String(S[p[0]] || "") === p[1]) return;
     S[p[0]] = p[1]; if (R) stale = true; save(); paint();
@@ -218,6 +264,8 @@
     changed();
   });
   document.addEventListener("change", function (e) {
+    var cx = mine(e) && e.target.getAttribute("data-mv-cx");
+    if (cx) { S[cx + "Cx"] = e.target.value; if (e.target.value) fill(cx, "last"); else { save(); live(); } return; }
     var t = e.target, k = mine(e) && t.getAttribute("data-mv"); if (!k || (t.type !== "checkbox" && t.tagName !== "SELECT")) return;
     S[k] = t.type === "checkbox" ? t.checked : t.value;
     if (k === "stressArea") S.stress = String(C.dsr.areas[S.stressArea].rate);
@@ -233,5 +281,5 @@
     if (e.target.tagName === "SELECT") e.stopPropagation();
   }, true);
 
-  window.MoveCalc = { html: html };
+  window.MoveCalc = { html: html, refresh: refresh };
 })();

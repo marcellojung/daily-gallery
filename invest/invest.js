@@ -1359,6 +1359,7 @@
     }
     if (cur === "re" && reView === "move" && document.getElementById("iv-mv")) {  // 갈아타기 계산도 movecalc.js가 따로 그림
       var tp4 = document.querySelector("#iv .tape"); if (tp4) tp4.outerHTML = tape();
+      if (window.MoveCalc) window.MoveCalc.refresh();  // 실거래 자료가 바뀌었으면 단지 목록만 새로
       paintStatus(); return;
     }
     // 입력 중이던 칸은 다시 그린 뒤에도 그대로
@@ -1636,7 +1637,7 @@
     if (native && !loading && Date.now() - lastFetch() >= periodMs() && Date.now() - lastTry >= 15000) refresh(false);
     if (!native && !lastTry) lastTry = Date.now();
   };
-  window.InvestKit = { esc: esc, cls: cls, pct: pct, panel: panel, toast: toast, native: native, num: sigKit.num, mul: mul, nm: nm, quote: Q, inWatch: inWatch, render: function () { if (onTab()) render(); }, K: function () { return K; } };
+  window.InvestKit = { deals: function () { return (RE && RE.complexes) || []; }, pyeong: pyeong, esc: esc, cls: cls, pct: pct, panel: panel, toast: toast, native: native, num: sigKit.num, mul: mul, nm: nm, quote: Q, inWatch: inWatch, render: function () { if (onTab()) render(); }, K: function () { return K; } };
   window.leaveInvest = function () { closeDetail(); closeSug(); };
 
   setData(window.MARKET);
