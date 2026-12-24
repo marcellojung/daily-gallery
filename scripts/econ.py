@@ -1,14 +1,16 @@
 """투자 탭 '경제지표' 화면: 하이엠 『흔들리지 않는 투자를 위한 경제지표 9』(9가지 + 보너스 영업이익)와 『경제지표 알고 갑시다』에서 다루는 지표.
 두 책을 『알고 갑시다』 메모의 장 순서 하나로 합쳤다. 9가지는 카드의 no(책의 번호)로 표시하고, 겹치는 수출·실질금리는 9가지 쪽 카드만 쓴다.
 
-출처(키 없이 받음): 한국은행 ECOS(해외 통계 포함) · 미국 재무부 · 미국 노동통계국(BLS) · 연준 · 뉴욕 연은 · 댈러스 연은(dallasfed.py) · CNN 공포·탐욕지수(feargreed.py), 영업이익(추정 포함)만 한투.
+출처(키 없이 받음): 한국은행 ECOS(해외 통계 포함) · 미국 재무부 · 미국 노동통계국(BLS) · 연준 · 뉴욕 연은 · 댈러스 연은(dallasfed.py) · 클리블랜드·애틀랜타 연은의 예측(fedcast.py) · CNN 공포·탐욕지수(feargreed.py), 영업이익은 분기 실적이 OpenDART(company.py, 키 필요), 올해 추정이 한투.
 - ECOS는 공개 'sample' 키로 한 번에 10개씩 받는다. keys.env에 ECOS_API_KEY를 넣으면 한 번에 받는다.
-- 기록: data/market.db 의 econ 표. 처음 한 번 3~4년 치, 그 뒤엔 최근 것만 EVERY마다. 화면용: data/econ-data.js
+- 기록: data/market.db 의 econ 표. 처음 한 번 3~4년 치, 그 뒤엔 최근 것만 EVERY마다. 2000년부터의 옛날 자료는 history()가 한 번만 채운다. 화면용: data/econ-data.js
 - 책의 기준이라고 공개된 것(엔 105, 유가 80달러)만 '책 기준'으로 적고, 나머지 해석은 일반적으로 쓰는 읽는 법이다.
 """
+import csv
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
@@ -17,6 +19,7 @@ from datetime import date, datetime, timedelta
 
 import common
 import dallasfed
+import fedcast
 import feargreed
 import kis
 import marketdb
@@ -25,8 +28,10 @@ from common import DATA_DIR, now_kst
 OUT_JS = os.path.join(DATA_DIR, "econ-data.js")
 EVERY, RETRY = 6 * 3600, 1800
 # 묶음마다 받는 간격. BLS는 키 없이 하루 25번까지, CNN은 하루 몇 번만
-GROUP_EVERY = {"bls": 12 * 3600, "kis": 24 * 3600, "dal": 12 * 3600, "cnn": 3 * 3600}
+GROUP_EVERY = {"bls": 12 * 3600, "kis": 24 * 3600, "dal": 12 * 3600, "cnn": 3 * 3600, "est": 12 * 3600, "opq": 24 * 3600}
 YEARS_M, YEARS_Q, YEARS_A = 4, 5, 12
+SINCE = 1999  # 옛날 자료는 여기서부터 (1년 전 대비를 2000년부터 그릴 수 있게)
+ECOS_FROM = {"permit": 2010, "m2_kr": 2003, "bei_kr": 2002, "ccsi": 2008, "kr10": 2000, "bsi": 2003}  # 통계가 이때 시작됨 → 빈 기간은 묻지 않는다
 NEUTRAL_RATE, TARGET, NATURAL_UNEMP = 2.0, 2.0, 4.2   # 테일러 룰 가정: 실질 중립금리·물가 목표·자연실업률(연준 장기 전망 근처)
 
 # id: (통계표, 주기, 항목들, 이름)
@@ -88,9 +93,9 @@ def _periods(cyc, n, now):
     return out[::-1]
 
 
-def fetch_ecos(curl, sid, full, key, now):
+def fetch_ecos(curl, sid, full, key, now, n=None):
     stat, cyc, item = ECOS[sid]
-    n = {"M": YEARS_M * 12, "Q": YEARS_Q * 4, "A": YEARS_A}[cyc] if full else 10
+    n = n or {"M": YEARS_M * 12, "Q": YEARS_Q * 4, "A": YEARS_A}[cyc] if full else 10
     ps = _periods(cyc, n, now)
     size = n if key else 10
     rows = {}
@@ -107,9 +112,9 @@ def fetch_ecos(curl, sid, full, key, now):
     return sorted(rows.items())
 
 
-def fetch_ust(curl, kind, full, now):
+def fetch_ust(curl, kind, full, now, parts=None):
     cols, rows = UST[kind], {s: {} for s in UST[kind]}
-    parts = [("", str(now.year - i)) for i in range(YEARS_M - 1)] if full else [("_month", now.strftime("%Y%m"))] + (
+    parts = parts or [("", str(now.year - i)) for i in range(YEARS_M - 1)] if full else [("_month", now.strftime("%Y%m"))] + (
         [("_month", (now.replace(day=1) - timedelta(days=1)).strftime("%Y%m"))] if now.day < 8 else [])
     for suffix, val in parts:
         for pr in ET.fromstring(curl(UST_URL % (kind, suffix, val), 40)).iter():
@@ -128,11 +133,21 @@ def fetch_bls(curl, sid):
     return [(r["year"] + r["period"][1:], _num(r["value"])) for r in d["Results"]["series"][0]["data"] if "M01" <= r["period"] <= "M12"]
 
 
-def fetch_deficit(curl):
+def fetch_deficit(curl, full=False):
     """미국 연방 재정수지(월, 십억달러, 적자 = 음수)"""
-    MON = {m: i + 1 for i, m in enumerate("January February March April May June July August September October November December".split())}
-    rows = json.loads(curl(MTS_URL, 25))["data"]
-    last, out = rows[0]["record_date"], {}
+    rows, old = json.loads(curl(MTS_URL, 25))["data"], {}
+    last = rows[0]["record_date"]
+    if full:  # 회계연도 마지막 달(9월) 보고서에는 그해와 지난해 열두 달이 다 있다 → 두 해 걸러 하나씩
+        y = int(last[:4]) - (0 if int(last[5:7]) >= 9 else 1)
+        for d in ("%d-09-30" % (y - 2), "%d-09-30" % y):
+            old.update(_deficit(json.loads(curl(MTS_URL + "&filter=record_date:eq:" + d, 25))["data"], d))
+    out = _deficit(rows, last)
+    return sorted(dict(old, **out).items())
+
+
+def _deficit(rows, last):
+    """월간 재정보고서 한 달 치 → {달: 값}"""
+    MON, out = {m: i + 1 for i, m in enumerate("January February March April May June July August September October November December".split())}, {}
     fy = int(last[:4]) + (1 if int(last[5:7]) >= 10 else 0)
     for r in rows:
         m, v = MON.get(r["classification_desc"]), _num(r["current_month_dfct_sur_amt"])
@@ -140,20 +155,20 @@ def fetch_deficit(curl):
             continue
         y = (fy if int(r["line_code_nbr"]) >= 160 else fy - 1) - (1 if m >= 10 else 0)
         out["%04d%02d" % (y, m)] = round(-v / 1e9, 1)
-    return sorted(out.items())
+    return out
 
 
-def fetch_debt(curl, full, now):
+def fetch_debt(curl, full, now, since=None):
     """미국 연방정부 부채 총액(조 달러)"""
-    since = (now - timedelta(days=365 * 3 if full else 20)).strftime("%Y-%m-%d")
+    since = since or (now - timedelta(days=365 * 3 if full else 20)).strftime("%Y-%m-%d")
     d = json.loads(curl("https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v2/accounting/od/debt_to_penny?fields=record_date,tot_pub_debt_out_amt"
-                        "&filter=record_date:gte:%s&sort=record_date&page%%5Bsize%%5D=1200" % since, 30))["data"]
+                        "&filter=record_date:gte:%s&sort=record_date&page%%5Bsize%%5D=9000" % since, 30))["data"]
     return [(r["record_date"], round(_num(r["tot_pub_debt_out_amt"]) / 1e12, 3)) for r in d if _num(r["tot_pub_debt_out_amt"])]
 
 
 def fetch_soma(curl):
     """연준이 들고 있는 국채·MBS(조 달러, 매주) — 뉴욕 연은"""
-    rows = json.loads(curl("https://markets.newyorkfed.org/api/soma/summary.json", 30))["soma"]["summary"][-170:]
+    rows = json.loads(curl("https://markets.newyorkfed.org/api/soma/summary.json", 30))["soma"]["summary"]
     return [(r["asOfDate"], round(_num(r["total"]) / 1e12, 3)) for r in rows if _num(r["total"])]
 
 
@@ -181,7 +196,7 @@ def fetch_empire(curl):
     """뉴욕 제조업 지수(계절조정). 0보다 크면 좋아졌다는 회사가 더 많음"""
     lines = curl("https://www.newyorkfed.org/medialibrary/media/Survey/Empire/data/ESMS_SeasonallyAdjusted_Diffusion.csv", 30).strip().splitlines()
     k = lines[0].strip().lstrip("\ufeff").split(",").index("GACDISA")
-    return [(x.split(",")[0].replace("-", "")[:6], _num(x.split(",")[k])) for x in lines[-60:]]
+    return [(x.split(",")[0].replace("-", "")[:6], _num(x.split(",")[k])) for x in lines[1:]]
 
 
 def fetch_pce(curl):
@@ -222,6 +237,106 @@ def fetch_profit(code):
     return out
 
 
+# ---------------------------------------------------------------- 옛날 자료 (지표마다 한 번만)
+def _thin(rows, now):
+    """날마다 나오는 자료는 3년보다 오래된 것은 달마다 마지막 값만 남긴다"""
+    cut = (now - timedelta(days=365 * 3 + 30)).strftime("%Y-%m-01")
+    return sorted({(t[:7] if t < cut else t): (t, v) for t, v in sorted(rows)}.values())
+
+
+def hist_ecos(curl, sid, key, now):
+    stat, cyc, item = ECOS[sid]
+    y0 = ECOS_FROM.get(sid, SINCE)
+    n = {"M": (now.year - y0) * 12 + now.month, "Q": (now.year - y0) * 4 + (now.month + 2) // 3, "A": now.year - y0 + 1}[cyc]
+    return fetch_ecos(curl, sid, True, key, now, n)
+
+
+def hist_ust(curl, kind, now):
+    out = {s: [] for s in UST[kind]}
+    for y in range(2003 if "real" in kind else 2000, now.year - YEARS_M + 2):  # 물가연동국채 금리는 2003년부터
+        for s, rows in fetch_ust(curl, kind, True, now, [("", str(y))]).items():
+            out[s] += rows
+    return {s: _thin(r, now) for s, r in out.items()}
+
+
+def hist_bls(now):
+    """열 해씩 세 번에 다섯 지표를 한꺼번에 (키 없이 하루 25번 안에서)"""
+    import market
+    ids, out = {v: k for k, v in BLS.items()}, {s: [] for s in BLS}
+    for y in (now.year - 29, now.year - 19, now.year - 9):
+        body = json.dumps({"seriesid": list(ids), "startyear": str(y), "endyear": str(y + 9)})
+        r = subprocess.run([market.CURL, "-sS", "--max-time", "40", "-A", dallasfed.UA, "-H", "Content-Type: application/json", "-d", body,
+                            "https://api.bls.gov/publicAPI/v1/timeseries/data/"], capture_output=True)
+        d = json.loads(r.stdout.decode("utf-8") or "{}")
+        if d.get("status") != "REQUEST_SUCCEEDED":
+            raise RuntimeError("미국 노동통계국: %s" % str(d.get("message") or r.stderr.decode("utf-8", "ignore"))[:80])
+        for x in d["Results"]["series"]:
+            out[ids[x["seriesID"]]] += [(p["year"] + p["period"][1:], _num(p["value"])) for p in x["data"] if "M01" <= p["period"] <= "M12" and int(p["year"]) >= SINCE]
+    return out
+
+
+def hist_m2_us(curl):
+    """연준 H.6 전체 기록 파일에서 M2(계절조정, 십억 달러)"""
+    rows = list(csv.reader(curl("https://www.federalreserve.gov/datadownload/Output.aspx?rel=H6&series=798e2796917702a5f8423426ba7e6b42&lastobs=&from=&to=&filetype=csv&label=include&layout=seriescolumn&type=package", 40).lstrip("\ufeff").splitlines()))
+    k = next((r.index("M2.M") for r in rows[:8] if "M2.M" in r), None)
+    if k is None:
+        raise RuntimeError("연준 H.6 파일 모양이 바뀜")
+    return [(r[0].replace("-", ""), _num(r[k])) for r in rows if re.match(r"\d{4}-\d\d$", r[0]) and int(r[0][:4]) >= SINCE and _num(r[k])]
+
+
+def hist_deficit(curl, now):
+    out = {}
+    for y in range(2016, now.year + 1, 2):  # 이 자료는 2015년에 시작. 9월 보고서 하나에 두 해가 들어 있다
+        d = "%d-09-30" % y
+        if d < now.strftime("%Y-%m-%d"):
+            out.update(_deficit(json.loads(curl(MTS_URL + "&filter=record_date:eq:" + d, 25))["data"], d))
+    return sorted(out.items())
+
+
+def history(curl, budget=20):
+    """2000년부터의 자료를 지표마다 한 번만 받아 빈 곳을 채운다(이미 있는 값은 그대로). budget초가 지나면 나머지는 다음 갱신 때"""
+    import company
+    now, t0, key, dart = now_kst(), time.time(), ecos_key(), company.dart_key()
+    jobs = [("ecos_" + s, lambda s=s: {s: hist_ecos(curl, s, key, now)}) for s in ECOS]
+    jobs += [("ust_" + k, lambda k=k: hist_ust(curl, k, now)) for k in UST]
+    jobs += [("bls", lambda: hist_bls(now)), ("m2_us", lambda: {"m2_us": hist_m2_us(curl)}), ("deficit", lambda: {"deficit": hist_deficit(curl, now)}),
+             ("debt", lambda: {"debt": _thin(fetch_debt(curl, True, now, "1999-01-01"), now)}), ("pce", fedcast.pce_actual),
+             ("gdpnow", lambda: {k: v for k, v in fedcast.gdpnow("").items() if not k.startswith("_")}), ("house_kr", lambda: {"house_kr": dallasfed.house_kr("")}),
+             ("fg", lambda: {"fg": feargreed.fetch("2020-09-21")[0]})]
+    if dart:
+        jobs += [("opq_" + cd, lambda cd=cd: {"opq_" + cd: company.quarter_op(dart, cd + ".KS", range(2016, now.year - 1, 2))}) for cd, _n in FIRMS]
+    c = _db()
+    try:
+        done = json.loads(marketdb._meta(c, "econ_hist", "[]") or "[]")
+        c.commit()
+        todo, errs, n = [j for j in jobs if j[0] not in done], [], 0
+
+        def one(j):
+            if time.time() - t0 > budget:
+                return j, None, None
+            try:
+                return j, j[1](), None
+            except Exception as e:  # noqa: BLE001
+                return j, None, "%s · %s" % (j[0], str(e)[:120])
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            for j, res, err in ex.map(one, todo):
+                if err:
+                    errs.append(err)
+                if res is None:
+                    continue
+                for s, rows in res.items():
+                    c.executemany("INSERT OR IGNORE INTO econ VALUES (?,?,?)", [(s, t, v) for t, v in rows if v is not None])
+                done.append(j[0])
+                n += 1
+                marketdb._set_meta(c, "econ_hist", json.dumps(done))
+                c.commit()
+    finally:
+        c.close()
+    if todo:
+        log("경제지표 옛날 자료 %d/%d건 채움 · %.1f초%s" % (n, len(todo), time.time() - t0, " · " + "; ".join(errs[:3]) if errs else ""))
+    return len(todo) - n
+
+
 def refresh(curl, force=False):
     now, t0, errs = now_kst(), time.time(), []
     c = _db()
@@ -241,7 +356,7 @@ def refresh(curl, force=False):
             for kd in UST:
                 full = have.get(next(iter(UST[kd])), 0) < 300
                 jobs.append(("ust", kd, lambda kd=kd, full=full: fetch_ust(curl, kd, full, now)))
-            jobs.append(("ust", "deficit", lambda: {"deficit": fetch_deficit(curl)}))
+            jobs.append(("ust", "deficit", lambda: {"deficit": fetch_deficit(curl, have.get("deficit", 0) < 30)}))
             jobs.append(("ust", "debt", lambda: {"debt": fetch_debt(curl, have.get("debt", 0) < 300, now)}))
         if due("fed"):
             jobs += [("fed", s, lambda s=s, f=f: {s: f(curl)}) for s, f in (("soma", fetch_soma), ("m2_us", fetch_m2_us), ("empire", fetch_empire))]
@@ -253,6 +368,13 @@ def refresh(curl, force=False):
             jobs.append(("dal", "house_kr", lambda: {"house_kr": dallasfed.house_kr(last_hp)}))
         if due("cnn"):
             jobs.append(("cnn", "공포·탐욕지수", lambda: dict(zip(("fg", "_fg_parts"), feargreed.fetch()))))
+        if due("est"):
+            last_q = (c.execute("SELECT MAX(t) FROM econ WHERE sid='gdp_adv'").fetchone() or [""])[0] or ""
+            jobs += [("est", "물가 예측", fedcast.inflation), ("est", "GDPNow", lambda: fedcast.gdpnow(last_q))]
+        import company
+        dart = company.dart_key()
+        if dart and due("opq"):
+            jobs += [("opq", n + " 분기 실적", lambda cd=cd: {"opq_" + cd: company.quarter_op(dart, cd + ".KS")}) for cd, n in FIRMS]
         if due("bls"):
             jobs += [("bls", s, lambda s=s: {s: fetch_bls(curl, s)}) for s in BLS]
         if due("kis"):
@@ -275,8 +397,8 @@ def refresh(curl, force=False):
                     errs.append(err)
                 got += list((res or {}).items())
         for s, rows in got:  # 다 받은 뒤 한꺼번에 (받는 동안 DB를 잠그지 않게)
-            if s == "_fg_parts":
-                marketdb._set_meta(c, "econ_fg_parts", json.dumps(rows, ensure_ascii=False))
+            if s.startswith("_"):  # 표에 넣지 않는 덧붙임 자료
+                marketdb._set_meta(c, "econ" + s, rows if isinstance(rows, str) else json.dumps(rows, ensure_ascii=False))
                 continue
             if s.startswith("op_") and rows:
                 c.execute("DELETE FROM econ WHERE sid=?", (s,))
@@ -291,6 +413,7 @@ def refresh(curl, force=False):
         c.close()
     if jobs:
         log("경제지표 %d건 받음, 실패 %d · %.1f초%s" % (len(jobs), len(errs), time.time() - t0, " · " + "; ".join(errs[:3]) if errs else ""))
+        history(curl)
     return len(jobs)
 
 
@@ -343,7 +466,8 @@ def build(now=None):
         S = _load(c)
         errs = json.loads(marketdb._meta(c, "econ_errors", "[]") or "[]")
         at = float(marketdb._meta(c, "econ_at", 0) or 0)
-        nxt = min([float(marketdb._meta(c, "econ_next_" + g, 0) or 0) for g in ("ecos", "ust", "bls", "fed", "dal", "cnn")])
+        nxt = min([float(marketdb._meta(c, "econ_next_" + g, 0) or 0) for g in ("ecos", "ust", "bls", "fed", "dal", "cnn", "est")])
+        est_at = {k: marketdb._meta(c, "econ_%s_at" % k, "") or "" for k in ("now", "gdpnow")}
         fgp = json.loads(marketdb._meta(c, "econ_fg_parts", "[]") or "[]")
         n = c.execute("SELECT COUNT(*) FROM econ").fetchone()[0]
     finally:
@@ -352,14 +476,19 @@ def build(now=None):
     cards = []
     pp = lambda v, d=2: ("+" if v > 0 else "−" if v < 0 else "") + ("%.*f" % (d, abs(v)))  # noqa: E731
 
-    def card(no, name, about, rows, value, unit, note, tone, state, how, src, live=None, dec=2, line=None, second=None, book=None, zero=None, keep=160, to=None):
+    def card(no, name, about, rows, value, unit, note, tone, state, how, src, live=None, dec=2, line=None, second=None, book=None, zero=None, to=None):
         to = cards if to is None else to
         if not rows:
             to.append({"no": no, "name": name, "about": about, "empty": True, "src": src})
             return
-        rows = rows[-keep:]
+        last, day = rows[-1][0], len(rows[-1][0]) == 10
+        if day:  # 날마다·주마다 나오는 자료는 달마다 마지막 값만 그린다 (이번 달은 지금까지의 마지막 값)
+            rows = sorted({t[:4] + t[5:7]: x for t, x in rows}.items())
+        freq = "분기별" if "Q" in rows[-1][0] else "연간" if len(rows[-1][0]) == 4 else "월별"
+        if second:
+            second = dict(second, pts=second["pts"][-len(rows):])
         to.append({"no": no, "name": name, "about": about, "value": value, "unit": unit, "note": note, "tone": tone, "state": state, "how": how, "src": src,
-                      "live": live, "dec": dec, "line": line, "second": second, "book": book, "zero": zero, "asof": label(rows[-1][0]),
+                      "live": live, "dec": dec, "line": line, "second": second, "book": book, "zero": zero, "asof": label(last), "freq": freq, "byday": day,
                       "pts": [[label(t), v] for t, v in rows]})
 
     # 1 장단기금리차
@@ -370,7 +499,7 @@ def build(now=None):
     was = [x for _t, x in sp[-500:]]
     st = None if v is None else ("bad", "역전 — 침체 경고") if v < 0 else ("warn", "역전에서 풀리는 중") if min(was) < 0 and v < 0.5 else ("mid", "차이가 좁음") if v < 0.5 else ("good", "정상 (우상향)")
     card(1, "장단기금리차", "경기", sp, v, "%p", "10년−3개월 %s%%p" % pp(pick(sp3, 0)) if sp3 else "", *(st or ("mid", "")),
-         "美 국채 10년 − 2년. 0 아래(역전)로 갔다가 다시 벌어질 때를 경기 침체 신호로 많이 봐요.", "미국 재무부", zero=0, keep=750)
+         "美 국채 10년 − 2년. 0 아래(역전)로 갔다가 다시 벌어질 때를 경기 침체 신호로 많이 봐요.", "미국 재무부", zero=0)
     # 2 테일러 룰
     core = yoy(g("core_us"))
     tl = taylor(core, g("unemp_us"), g("rate_us"))
@@ -399,7 +528,7 @@ def build(now=None):
     ch = round(v - p, 2) if v is not None and p is not None else None
     card(5, "실질금리 (美 10년)", "세계 증시", r, v, "%", "3개월 전보다 %s%%p" % pp(ch) if ch is not None else "",
          *(("mid", "큰 변화 없음") if ch is None or abs(ch) < .15 else ("bad", "오르는 중 — 증시에 부담") if ch > 0 else ("good", "내리는 중 — 증시에 도움")),
-         "물가를 뺀 진짜 금리(물가연동국채). 오르면 주식·금의 매력이 줄고, 내리면 늘어요. 이자가 없는 금은 특히 그래요. 높이보다 방향을 봐요.", "미국 재무부", zero=0, keep=750)
+         "물가를 뺀 진짜 금리(물가연동국채). 오르면 주식·금의 매력이 줄고, 내리면 늘어요. 이자가 없는 금은 특히 그래요. 높이보다 방향을 봐요.", "미국 재무부", zero=0)
     # 6 수출금액지수
     ey, sy = yoy(g("exp")), yoy(g("exp_semi"))
     v, p = pick(ey, 0), pick(ey, 3)
@@ -429,17 +558,25 @@ def build(now=None):
         card(no, name, about, r, v, "달러/톤", "6개월 전보다 %s%%" % pp(ch, 1) if ch is not None else "",
              *(("mid", "큰 변화 없음") if ch is None or abs(ch) < 5 else ("good", "오르는 중 — 경기 좋아지는 쪽") if ch > 0 else ("bad", "내리는 중 — 경기 식는 쪽")),
              how, "한국은행(월평균)" + (" · 지금 값은 한투" if live else ""), live=live, dec=0 if sid == "copper" else 1)
-    # 보너스 영업이익
+    # 보너스 영업이익 — 분기 실적(OpenDART). 키가 없으면 한투의 연간 실적·추정
     firms = []
     for cd, nm in FIRMS:
-        r = g("op_" + cd)
-        if r:
-            act = [k for k, x in enumerate(r) if not x[0].endswith("E")]
-            k = min((act[-1] + 1) if act else 0, len(r) - 1)   # 올해(첫 추정 연도)
-            t, v = r[k]
-            b = r[k - 1][1] if k else None
-            firms.append({"name": nm, "sym": cd + ".KS", "asof": t[:4] + ("년 추정" if t.endswith("E") else "년"), "value": v,
-                          "yoy": round((v / b - 1) * 100, 1) if b and b > 0 else None, "pts": [[a, x] for a, x in r], "k": k})
+        qr, yr_ = g("opq_" + cd), g("op_" + cd)
+        r = qr or yr_
+        if not r:
+            continue
+        est = next((x for x in yr_ if x[0].endswith("E")), None)
+        done = [k for k, x in enumerate(r) if not x[0].endswith("E")]
+        k = done[-1] if done else len(r) - 1
+        t, v = r[k]
+        b = dict(r).get("%d%s" % (int(t[:4]) - 1, t[4:]))
+        ch = None if b is None else (v / b - 1) * 100 if b > 0 else None
+        firms.append({"no": "", "name": nm + " 영업이익", "about": "기업 주가", "sym": cd + ".KS", "bars": True, "value": round(v / 1e4, 2), "unit": "조 원", "dec": 1, "asof": label(t.rstrip("E")), "freq": "분기별" if qr else "연간",
+                      "pts": [[label(a) if "Q" in a else a[:4] + ("년 추정" if a.endswith("E") else "년"), round(x / 1e4, 2)] for a, x in r],
+                      "tone": "mid" if ch is None and v > 0 else "bad" if v < 0 or (ch or 0) < 0 else "good",
+                      "state": "적자" if v < 0 else "흑자 전환" if b is not None and b <= 0 else "" if ch is None else "1년 전보다 %s%% %s" % (format(abs(round(ch)), ","), "늘어남" if ch >= 0 else "줄어듦"),
+                      "note": "%s년 증권사 추정 %.0f조 원" % (est[0][:4], est[1] / 1e4) if est else "", "how": "주가는 길게 보면 영업이익을 따라가요. 1년 전 같은 분기와 비교하고, 늘어나는 속도가 꺾이는지 봐요.",
+                      "src": "OpenDART 분기·사업보고서 (추정은 한국투자증권)" if qr else "한국투자증권 종목추정실적"})
 
     # 『경제지표 알고 갑시다』 — 사용자가 정리한 메모의 장 순서와 해설
     chapters = []
@@ -456,7 +593,7 @@ def build(now=None):
         """작은 카드 하나. state = (색, 말), 없으면 직전 대비"""
         v, p = pick(rows, 0), pick(rows, back)
         d = None if v is None or p is None else round(v - p, dec)
-        diff = "" if d is None else "%s과 같음" % bname if d == 0 else "%s보다 %s%s" % (bname, pp(d, dec), {"%": "%p"}.get(unit, unit))
+        diff = "" if d is None else "%s과 같음" % bname if d == 0 else "%s보다 %s%s" % (bname, pp(d, dec), {"%": "%p", "% (연율)": "%p"}.get(unit, unit))
         card("", name, "", rows, v, unit, " · ".join(x for x in (note, diff) if x), *(state or ("mid", "")), how, src, dec=dec, to=to, zero=0 if signed else None, **kw)
         if to and not to[-1].get("empty"):
             to[-1]["signed"] = signed
@@ -502,13 +639,18 @@ def build(now=None):
         v, p = pick(r, 0), pick(r, 1)
         tile(it, nm, r, "%", "1년 전 같은 분기와 비교한 실질 성장률. 숫자보다 1년 뒤에도 이어질지가 중요해요.", kb, signed=True, bname="앞 분기",
              state=None if v is None or p is None else ("bad", "마이너스 성장") if v < 0 else ("good", "빨라지는 중") if v > p + .1 else ("warn", "느려지는 중") if v < p - .1 else ("mid", "비슷한 속도"))
+    gn, ga = g("gdpnow"), dict(g("gdp_adv"))
+    v = pick(gn, 0)
+    tile(it, "美 이번 분기 성장률 예측 (GDPNow)", gn, "% (연율)", "이미 나온 소비·생산·고용 통계로 계산한 이번 분기 성장률이에요. 새 통계가 나올 때마다 바뀌고, 분기 초에는 크게 흔들려요. 앞 분기 대비를 1년 속도로 환산한 값이라 위의 '1년 전 대비' 성장률과 바로 비교하면 안 돼요. 연은의 공식 전망은 아니에요.",
+         "애틀랜타 연은 GDPNow", signed=True, bname="앞 분기 마지막 예측", note="%s에 갱신" % label(est_at["gdpnow"]) if est_at["gdpnow"] else None, second={"name": "실제 첫 발표", "pts": [ga.get(t) for t, _x in gn]},
+         state=None if v is None else ("bad", "마이너스 성장 예상") if v < 0 else ("warn", "많이 느려질 전망") if v < 1 else ("mid", "보통 속도 전망") if v <= 3 else ("good", "빠르게 클 전망"))
     core9(it, 6)
     for nm, r in (("美 성장률 + 물가", fu), ("韓 성장률 + 물가", fk)):
         rr = [(t, a) for t, a, _b in r]
         b = r[-1][2] if r else None
         df_ = round(b - r[-1][1], 1) if b is not None else None
         tile(it, nm, rr, "%", "'금리 = 성장률 + 물가'로 어림한 적정 금리(실선)와 실제 10년 국채 금리(점선)예요. 실제 금리가 한참 낮으면 돈값이 싼 편, 높으면 비싼 편이에요.", "한국은행 · 미국 재무부 · 미국 노동통계국",
-             note="실제 10년 금리 %.2f%%" % b if b is not None else None, back=99,
+             note="실제 10년 금리 %.2f%%" % b if b is not None else None, back=10**6,
              state=None if df_ is None else ("mid", "금리와 비슷") if abs(df_) < 1 else ("good", "금리가 싼 편") if df_ < 0 else ("warn", "금리가 비싼 편"), second={"name": "실제 10년 국채 금리", "pts": [x for _t, _a, x in r]})
     dal = "댈러스 연은"
     w = g("wei")
@@ -533,9 +675,14 @@ def build(now=None):
     tile(it, "연준 보유 자산", so, "조 달러", "연준이 들고 있는 국채와 주택담보증권. 늘면 돈을 푸는 것(QE), 줄면 거둬들이는 것(QT)이에요.", "뉴욕 연은", dec=2, back=13, bname="3개월 전",
          state=None if v is None or p is None else ("good", "늘어나는 중 (돈 풀기)") if v - p > .02 else ("warn", "줄어드는 중 (QT)") if v - p < -.02 else ("mid", "거의 그대로"))
     for nm, r, sr in (("美 통화량 M2", yoy(g("m2_us")), "미국 연준"), ("韓 통화량 M2", yoy(g("m2_kr")), kb)):
-        tile(it, nm, r, "%", "시중에 도는 돈이 1년 전보다 얼마나 늘었는지. 너무 빠르면 물가 압력이 돼요.", sr, signed=True, bname="앞 달")
+        v = pick(r, 0)
+        tile(it, nm, r, "%", "시중에 도는 돈이 1년 전보다 얼마나 늘었는지. 너무 빠르면 물가 압력이 돼요.", sr, signed=True, bname="앞 달",
+             state=None if v is None else ("bad", "돈이 줄어드는 중") if v < 0 else ("mid", "천천히 늘어남") if v < 4 else ("mid", "보통 속도로 늘어남") if v <= 8 else ("warn", "빠르게 늘어남 → 물가 압력"))
     core9(it, 5)
-    tile(it, "금", g("gold"), "달러", "실질금리와 반대로 움직이는 편이에요. 큰 숫자는 지금 값, 그래프는 월평균이에요.", "한국은행(월평균) · 지금 값은 한투", dec=0, back=12, bname="1년 전", live="GC=F")
+    v, p = pick(g("gold"), 0), pick(g("gold"), 12)
+    ch = None if not v or not p else (v / p - 1) * 100
+    tile(it, "금", g("gold"), "달러", "실질금리와 반대로 움직이는 편이에요. 큰 숫자는 지금 값, 그래프는 월평균이에요.", "한국은행(월평균) · 지금 값은 한투", dec=0, back=12, bname="1년 전", live="GC=F",
+         state=None if ch is None else ("mid", "1년 전과 비슷") if abs(ch) < 3 else ("mid", "1년 전보다 %.0f%% %s" % (abs(ch), "오름" if ch > 0 else "내림")))
     core9(it, 3)
     hk = [(t, round((x / dict(g("house_kr"))[p_] - 1) * 100, 1)) for t, x in g("house_kr") for p_ in ["%d%s" % (int(t[:4]) - 1, t[4:])] if p_ in dict(g("house_kr"))]
     v = pick(hk, 0)
@@ -545,14 +692,19 @@ def build(now=None):
     it = chapter("5장", "정부 재정", "재정은 정부의 가장 강력한 도구예요. 다만 미국은 빚이 많아 국채를 계속 찍어야 해서, 연준이 기준금리를 내려도 국채 금리는 잘 안 빠져요. 재무부의 분기 국채 발행 계획(QRA)이 그 방향을 미리 보여 줘요.",
                  links=[["재무부 국채 발행 계획 (QRA)", "https://home.treasury.gov/policy-issues/financing-the-government/quarterly-refunding"]])
     df = roll12(g("deficit"))
-    tile(it, "美 재정수지 (12개월)", [(t, round(x / 1000, 2)) for t, x in df], "조 달러", "마이너스는 적자. 적자가 커지면 국채를 더 찍어야 해요.", "미국 재무부", dec=2, signed=True, bname="앞 달")
+    v, p = pick(df, 0), pick(df, 12)
+    tile(it, "美 재정수지 (12개월)", [(t, round(x / 1000, 2)) for t, x in df], "조 달러", "마이너스는 적자. 적자가 커지면 국채를 더 찍어야 해요.", "미국 재무부", dec=2, signed=True, bname="앞 달",
+         state=None if v is None or p is None else ("warn", "1년 전보다 적자가 커짐") if v < p * 1.03 else ("good", "1년 전보다 적자가 줄어듦") if v > p * .97 else ("mid", "1년 전과 비슷한 적자"))
     db_ = g("debt")
-    tile(it, "美 정부 부채", db_, "조 달러", "이 숫자가 늘어나는 속도가 국채 발행 부담이에요.", "미국 재무부", back=250, bname="1년 전", keep=750)
+    v, p = pick(db_, 0), pick(db_, 250)
+    ch = None if not v or not p else (v / p - 1) * 100
+    tile(it, "美 정부 부채", db_, "조 달러", "이 숫자가 늘어나는 속도가 국채 발행 부담이에요.", "미국 재무부", back=250, bname="1년 전",
+         state=None if ch is None else ("warn", "1년에 %.0f%% — 빠르게 늘어남" % ch) if ch >= 6 else ("mid", "1년에 %.0f%% 늘어남" % ch) if ch > 0 else ("good", "줄어드는 중"))
     ru = dict(g("rate_us"))
     lastr = g("rate_us")[-1][1] if g("rate_us") else None
     tp = [(t, round(x - ru.get(t[:4] + t[5:7], lastr), 2)) for t, x in g("y10")] if lastr is not None else []
     v = pick(tp, 0)
-    tile(it, "10년 국채 − 기준금리", tp, "%p", "기준금리보다 국채 금리가 얼마나 높은지. 기준금리를 내려도 이 차이가 벌어지면 시장이 국채 물량과 물가를 걱정한다는 뜻이에요.", "미국 재무부 · 한국은행", dec=2, back=250, bname="1년 전", keep=750, signed=True,
+    tile(it, "10년 국채 − 기준금리", tp, "%p", "기준금리보다 국채 금리가 얼마나 높은지. 기준금리를 내려도 이 차이가 벌어지면 시장이 국채 물량과 물가를 걱정한다는 뜻이에요.", "미국 재무부 · 한국은행", dec=2, back=250, bname="1년 전", signed=True,
          state=None if v is None else ("warn", "국채 금리가 많이 높음") if v > 1 else ("bad", "역전") if v < 0 else ("mid", "보통"))
     # 6장
     it = chapter("6장", "고용", "근로자는 물건을 만드는 사람이면서 소비자이고 세금 내는 사람이라, 고용은 경제의 엔진이에요. 미국에서는 비농업 고용이 가장 중요하고, 연준은 실업률로 과열과 침체를 판단해요.")
@@ -566,9 +718,24 @@ def build(now=None):
     sahm = round(m3[-1] - min(m3[-13:]), 2) if len(m3) >= 13 else None
     tile(it, "美 실업률", un, "%", "3개월 평균이 최근 1년 저점보다 0.5%p 넘게 오르면 침체가 시작됐다고 보는 '삼의 법칙'이 유명해요.", ub, bname="앞 달", note="저점보다 %s%%p" % pp(sahm, 2) if sahm is not None else None,
          state=None if sahm is None else ("bad", "침체 신호 (0.5%p 넘게 상승)") if sahm >= .5 else ("warn", "조금씩 오르는 중") if sahm >= .3 else ("good", "안정"))
+    def nowcast(nm, sid, core_sid, real, what):
+        """아직 발표되지 않은 달의 물가 예측 (점선 = 실제 발표)"""
+        r, rd = g(sid), dict(real)
+        nx = next((t for t, _x in r if real and t > real[-1][0]), None)  # 달 초에는 두 달 치 예측이 같이 있다 → 다음에 발표될 달까지만
+        r = [x for x in r if not nx or x[0] <= nx]
+        v, prev = pick(r, 0), [(t, x) for t, x in real if r and t < r[-1][0]][-1:]
+        d = round(v - prev[0][1], 2) if v is not None and prev else None
+        cv = dict(g(core_sid)).get(r[-1][0]) if r else None
+        tile(it, nm, r, "%", what + " 발표 전에 유가 같은 날마다의 가격으로 계산한 예측이에요(1년 전 대비). 평일마다 바뀌고, 그래프는 달마다 마지막 예측이에요.", "클리블랜드 연은 Inflation Nowcasting", dec=2, line=2.5,
+             bname="앞 달 예측", note=" · ".join(filter(None, ["근원 %.2f%%" % cv if cv is not None else "", "%s에 갱신" % label(est_at["now"]) if est_at["now"] else ""])), second={"name": "실제 발표", "pts": [rd.get(t) for t, _x in r]},
+             state=None if d is None else ("good", "낮아질 전망 (%s 실제 %.2f%%)" % (label(prev[0][0]), prev[0][1])) if d <= -.1 else ("warn", "높아질 전망 (%s 실제 %.2f%%)" % (label(prev[0][0]), prev[0][1])) if d >= .1
+             else ("mid", "비슷할 전망 (%s 실제 %.2f%%)" % (label(prev[0][0]), prev[0][1])))
+
     # 7장
     it = chapter("7장", "물가", "물가는 잠깐 왔다 가는 게 아니라 경제에 늘 있는 성질이에요. 한번 오른 물가는 잘 내려가지 않아요. 적정선은 2~2.5% 정도로 보고, 생산자물가가 오르면 시차를 두고 소비자물가도 오르는 편이에요.")
     pr = yoy(g("ppi_us"))
+    nowcast("美 CPI 예측 (다음 발표)", "now_cpi", "now_core", cu, "아직 나오지 않은 소비자물가를")
+    nowcast("美 PCE 예측 (다음 발표)", "now_pce", "now_pce_core", g("pce"), "아직 나오지 않은 PCE 물가를")
     tile(it, "美 소비자물가 (CPI)", cu, "%", "소비자가 사는 물건과 서비스 가격, 1년 전 대비.", ub, bname="앞 달", line=2.5, state=zone(pick(cu, 0)))
     tile(it, "美 근원 CPI", core, "%", "들쭉날쭉한 식품과 에너지를 뺀 물가. 흐름을 보기에 더 좋아요.", ub, bname="앞 달", line=2.5, state=zone(pick(core, 0)))
     tile(it, "美 생산자물가 (PPI)", pr, "%", "기업이 받는 가격. 소비자물가보다 먼저 움직이는 편이에요.", ub, bname="앞 달",
@@ -589,11 +756,11 @@ def build(now=None):
                  links=[["CNN 공포·탐욕지수", "https://edition.cnn.com/markets/fear-and-greed"], ["ISM 제조업 PMI", "https://www.ismworld.org/supply-management-news-and-reports/reports/ism-pmi-reports/"]])
     rl = dict(g("real10"))
     be = [(t, round(x - rl[t], 2)) for t, x in g("y10") if t in rl]
-    tile(it, "美 기대인플레이션", be, "%", "10년 국채 금리에서 물가연동국채 금리를 뺀 값. 시장이 보는 앞으로 10년 평균 물가예요.", "미국 재무부", dec=2, back=63, bname="3개월 전", keep=750, line=2.5, state=zone(pick(be, 0)))
+    tile(it, "美 기대인플레이션", be, "%", "10년 국채 금리에서 물가연동국채 금리를 뺀 값. 시장이 보는 앞으로 10년 평균 물가예요.", "미국 재무부", dec=2, back=63, bname="3개월 전", line=2.5, state=zone(pick(be, 0)))
     tile(it, "韓 기대인플레이션", g("bei_kr"), "%", "소비자에게 물은 앞으로 1년 물가 예상이에요.", kb, bname="앞 달", line=2.5, state=zone(pick(g("bei_kr"), 0)))
     fg = g("fg")
     v = pick(fg, 0)
-    tile(it, "공포·탐욕지수 (CNN)", fg, "", "미국 증시의 심리를 0(극단적 공포)~100(극단적 탐욕)으로 나타내요. 남들이 무서워할 때와 들떠 있을 때를 알아보는 데 써요. 극단에 오래 머물기도 해서, 이것만으로 사고팔지는 않아요.", "CNN", dec=0, back=5, bname="1주 전", keep=260, line=50,
+    tile(it, "공포·탐욕지수 (CNN)", fg, "", "미국 증시의 심리를 0(극단적 공포)~100(극단적 탐욕)으로 나타내요. 남들이 무서워할 때와 들떠 있을 때를 알아보는 데 써요. 극단에 오래 머물기도 해서, 이것만으로 사고팔지는 않아요.", "CNN", dec=0, back=5, bname="1주 전", line=50,
          state=None if v is None else feargreed.word(v))
     if fg and fgp:
         chapters[-1]["fg"] = fgp
@@ -647,6 +814,9 @@ def handle(req):
 
 
 if __name__ == "__main__":
+    if "--history" in sys.argv:  # 옛날 자료를 한 번에 다 채우기
+        import market
+        sys.exit("못 받은 것 %d건" % k if (k := history(market.curl, 600)) else 0)
     r = handle({"sub": "refresh" if "--force" in sys.argv else "view"})["data"]
     for c in r["chapters"]:
         print("==", c["no"], c["title"])

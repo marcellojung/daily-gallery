@@ -965,62 +965,120 @@
   }
   var TONE = { good: "●", mid: "●", warn: "▲", bad: "■" };
   function ecoNum(v, d) { return (v < 0 ? "−" : "") + fmt(Math.abs(v), d); }
-  // 선 그림: 기준선(line), 0선(zero), 비교 선(second)
-  function ecoSvg(c, W, H, big) {
-    var pts = c.pts || [], n = pts.length; if (n < 2) return "";
-    var v = pts.map(function (p) { return p[1]; }), s2 = c.second ? c.second.pts : [], all = v.concat(s2.filter(function (x) { return x != null; }));
-    if (c.second && c.second.name === "반도체" && !big) { s2 = []; all = v; }
-    var lo = Math.min.apply(null, all), hi = Math.max.apply(null, all), sp = hi - lo || 1;
+  // 그래프 기간(년, 0 = 받아 둔 것 전부)
+  var ecoYears = 10; try { var ey_ = localStorage.getItem("dailyGallery.ecoYears"); if (ey_ != null && ey_ !== "") ecoYears = +ey_ || 0; } catch (e) {}
+  function ecoCut(c) {
+    var p = c.pts || [], n = ecoYears ? Math.min(p.length, ecoYears * ({ "분기별": 4, "연간": 1 }[c.freq] || 12) + 1) : p.length;
+    return { pts: p.slice(p.length - n), s2: c.second ? c.second.pts.slice(p.length - n) : [] };
+  }
+  // 그래프 자리 계산 (그릴 때와 마우스를 따라갈 때 같이 씀)
+  function ecoGeo(c) {
+    var d = ecoCut(c), n = d.pts.length, W = 720, H = 230, L = 50, R = 14, T = 10, B = 24, bw = (W - L - R) / (n || 1);
+    var v = d.pts.map(function (p) { return p[1]; }), all = v.concat(d.s2.filter(function (x) { return x != null; }), c.bars ? [0] : []);
+    var lo = Math.min.apply(null, all), hi = Math.max.apply(null, all), clip = false;
+    if (!c.bars && n > 40) {  // 2020년 고용처럼 몇 달만 크게 튀면 나머지가 납작해진다 → 그 달은 그래프 밖으로
+      var o = all.slice().sort(function (a, b) { return a - b; }), a = o[Math.floor(o.length * .02)], b = o[Math.ceil(o.length * .98) - 1], k = (b - a) * .3;
+      if (hi - lo > (b - a) * 4) { clip = true; lo = Math.max(lo, a - k); hi = Math.min(hi, b + k); }
+    }
+    var sp = hi - lo || 1;
     [c.line, c.zero].forEach(function (x) { if (x != null && x > lo - sp * 1.2 && x < hi + sp * 1.2) { lo = Math.min(lo, x); hi = Math.max(hi, x); } });
-    sp = (hi - lo) || 1; lo -= sp * .08; hi += sp * .08;
-    var L = big ? 48 : 2, R = big ? 14 : 6, T = 6, B = big ? 22 : 4;
-    var X = function (i) { return L + i / (n - 1) * (W - L - R); }, Y = function (y) { return T + (hi - y) / (hi - lo) * (H - T - B); };
-    var path = function (a) { return a.map(function (y, i) { return y == null ? null : X(i).toFixed(1) + "," + Y(y).toFixed(1); }).filter(Boolean).join(" "); };
-    var g = "", inR = function (x) { return x != null && x >= lo && x <= hi; };
-    if (big) for (var k = 0; k <= 4; k++) { var yv = lo + (hi - lo) * k / 4; g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(yv).toFixed(1) + '" y2="' + Y(yv).toFixed(1) + '" stroke="' + K.grid + '"/><text x="' + (L - 6) + '" y="' + (Y(yv) + 4).toFixed(1) + '" text-anchor="end" font-size="10.5" fill="' + K.mute + '">' + ecoNum(yv, hi - lo > 50 ? 0 : hi - lo > 5 ? 1 : 2) + "</text>"; }
-    if (inR(c.zero)) g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(c.zero).toFixed(1) + '" y2="' + Y(c.zero).toFixed(1) + '" stroke="' + K.ln2 + '"/>';
-    if (inR(c.line)) g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(c.line).toFixed(1) + '" y2="' + Y(c.line).toFixed(1) + '" stroke="' + K.hi + '" stroke-dasharray="4 3"/>' + (big ? '<text x="' + (W - R) + '" y="' + (Y(c.line) - 5).toFixed(1) + '" text-anchor="end" font-size="10.5" fill="' + K.hi + '">기준 ' + c.line + "</text>" : "");
-    if (s2.length) g += '<polyline fill="none" stroke="' + K.dn + '" stroke-width="1.4" stroke-dasharray="3 2" points="' + path(s2) + '"/>';
-    g += '<polyline fill="none" stroke="' + K.up + '" stroke-width="' + (big ? 2 : 1.6) + '" points="' + path(v) + '"/><circle cx="' + X(n - 1).toFixed(1) + '" cy="' + Y(v[n - 1]).toFixed(1) + '" r="3" fill="' + K.up + '"/>';
-    if (big) [0, Math.floor((n - 1) / 2), n - 1].forEach(function (i, j) { g += '<text x="' + X(i).toFixed(1) + '" y="' + (H - 5) + '" font-size="10.5" fill="' + K.mute + '" text-anchor="' + ["start", "middle", "end"][j] + '">' + esc(pts[i][0]) + "</text>"; });
-    return '<svg viewBox="0 0 ' + W + " " + H + '" font-family="Inter Tight, -apple-system, Noto Sans KR, sans-serif">' + g + "</svg>";
+    var pos = lo >= 0; sp = (hi - lo) || 1; if (!c.bars || lo < 0) lo -= sp * .08; hi += sp * .08; if (pos && lo < 0) lo = 0;
+    return { pts: d.pts, s2: d.s2, v: v, n: n, W: W, H: H, L: L, R: R, T: T, B: B, bw: bw, lo: lo, hi: hi, clip: clip,
+      X: function (i) { return c.bars ? L + (i + .5) * bw : L + i / (n - 1) * (W - L - R); }, Y: function (y) { return T + (hi - y) / (hi - lo) * (H - T - B); } };
   }
+  function ecoAt(c, G, i) {  // 한 점의 글: 26년 11월 · 3.7 % · 실제 발표 3.8
+    return G.pts[i][0] + " · " + ecoNum(G.v[i], c.dec) + " " + c.unit + (G.s2[i] != null ? " · " + c.second.name + " " + ecoNum(G.s2[i], c.dec) : "");
+  }
+  // 펼친 그래프: 선(기준선 line, 0선 zero, 비교 선 second) 또는 막대(bars)
+  function ecoSvg(c) {
+    var G = ecoGeo(c), n = G.n; if (n < 2) return "";
+    var W = G.W, H = G.H, L = G.L, R = G.R, lo = G.lo, hi = G.hi, X = G.X, Y = G.Y, v = G.v, pts = G.pts, id = "eco-clip-" + ecoAll().indexOf(c);
+    var path = function (a) {  // 값이 빈 곳에서는 선을 끊는다
+      var d = "", on = false; a.forEach(function (y, i) { if (y == null) { on = false; return; } d += (on ? "L" : "M") + X(i).toFixed(1) + " " + Y(y).toFixed(1); on = true; }); return d;
+    };
+    var hline = function (y, col, x) { return '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(y).toFixed(1) + '" y2="' + Y(y).toFixed(1) + '" stroke="' + col + '"' + (x || "") + "/>"; };
+    var txt = function (x, y, a, col, t) { return '<text x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" text-anchor="' + a + '" font-size="11" fill="' + col + '">' + esc(t) + "</text>"; };
+    var g = "", inR = function (x) { return x != null && x >= lo && x <= hi; }, dv = hi - lo > 50 ? 0 : hi - lo > 5 ? 1 : 2;
+    for (var k = 0; k <= 4; k++) { var yv = lo + (hi - lo) * k / 4; g += hline(yv, K.grid) + txt(L - 7, Y(yv) + 4, "end", K.mute, ecoNum(yv, dv)); }
+    if (inR(c.zero) || c.bars) g += hline(0, K.ln2);
+    if (inR(c.line)) g += hline(c.line, K.hi, ' stroke-dasharray="4 3"') + txt(W - R, Y(c.line) - 5, "end", K.hi, "기준 " + c.line);
+    if (c.bars) pts.forEach(function (p, i) {
+      var y = Math.min(Y(p[1]), Y(0)), h = Math.max(1, Math.abs(Y(p[1]) - Y(0)));
+      g += '<rect x="' + (X(i) - G.bw * .3).toFixed(1) + '" width="' + (G.bw * .6).toFixed(1) + '" y="' + y.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="' + Math.min(2, G.bw * .15).toFixed(1) + '" fill="' + (p[1] < 0 ? K.dn : K.up) + '"' + (/추정/.test(p[0]) ? ' opacity=".45"' : "") + "/>";
+    });
+    else {
+      var cp = "", w = n > 130 ? 1.5 : 2;
+      if (G.clip) { g += '<clipPath id="' + id + '"><rect x="' + L + '" y="' + G.T + '" width="' + (W - L) + '" height="' + (H - G.T - G.B) + '"/></clipPath>'; cp = ' clip-path="url(#' + id + ')"'; }
+      if (G.s2.length) g += '<path fill="none" stroke="' + K.dn + '" stroke-width="' + (w - .3) + '" stroke-dasharray="4 3"' + cp + ' d="' + path(G.s2) + '"/>';
+      g += '<path fill="none" stroke="' + K.up + '" stroke-width="' + w + '" stroke-linejoin="round"' + cp + ' d="' + path(v) + '"/><circle cx="' + X(n - 1).toFixed(1) + '" cy="' + Y(v[n - 1]).toFixed(1) + '" r="3" fill="' + K.up + '"/>';
+    }
+    // 가로축: 짧으면 달·분기 이름, 길면 해가 바뀌는 곳에 연도
+    var yr = pts.map(function (p) { var m = /^(\d+)년/.exec(p[0]); return !m ? 0 : m[1].length === 4 ? +m[1] : +m[1] + (+m[1] > 80 ? 1900 : 2000); }), span = yr[n - 1] - yr[0];
+    if (span >= 5 && c.freq !== "연간") {
+      var ys = Math.ceil(span / 10); ys = ys > 2 ? 5 : ys;
+      pts.forEach(function (p, i) { if (i && yr[i] !== yr[i - 1] && yr[i] % ys === 0) g += '<line x1="' + X(i).toFixed(1) + '" x2="' + X(i).toFixed(1) + '" y1="' + (H - G.B) + '" y2="' + (H - G.B + 4) + '" stroke="' + K.mute + '"/>' + txt(X(i), H - 6, "middle", K.mute, String(yr[i])); });
+    } else {
+      var step = Math.ceil(n / 7);
+      pts.forEach(function (p, i) { if ((n - 1 - i) % step === 0) g += txt(X(i), H - 6, i === n - 1 && !c.bars ? "end" : i === 0 && !c.bars ? "start" : "middle", K.mute, p[0]); });
+    }
+    g += '<g class="hx" visibility="hidden"><line y1="' + G.T + '" y2="' + (H - G.B) + '" stroke="' + K.mute + '" stroke-dasharray="2 2"/>' + (c.bars ? "" : '<circle r="3.5" fill="' + K.up + '"/>') + "</g>";
+    return '<svg data-eco-svg="' + esc(c.name) + '" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' + esc(c.name + " 그래프, " + pts[0][0] + "부터 " + pts[n - 1][0] + "까지") + '" font-family="Inter Tight, -apple-system, Noto Sans KR, sans-serif">' + g + "</svg>";
+  }
+  // 그래프 위에서 마우스를 따라 그 달의 값을 보여 줌
+  var ecoHov = null;
+  function ecoHover(svg, e) {
+    var c = ecoAll().filter(function (x) { return x.name === svg.getAttribute("data-eco-svg"); })[0]; if (!c) return;
+    var G = ecoGeo(c), hx = svg.querySelector(".hx"), rd = svg.parentNode.querySelector(".rd"), i = G.n - 1;
+    if (e) {
+      var r = svg.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * G.W - G.L;
+      i = Math.max(0, Math.min(G.n - 1, c.bars ? Math.floor(x / G.bw) : Math.round(x / (G.W - G.L - G.R) * (G.n - 1))));
+      var ln = hx.querySelector("line"), dot = hx.querySelector("circle"), y = G.v[i];
+      ln.setAttribute("x1", G.X(i)); ln.setAttribute("x2", G.X(i));
+      if (dot) { dot.setAttribute("cx", G.X(i)); dot.setAttribute("cy", G.Y(Math.max(G.lo, Math.min(G.hi, y)))); }
+    }
+    hx.setAttribute("visibility", e ? "visible" : "hidden"); if (rd) rd.textContent = ecoAt(c, G, i);
+  }
+  document.addEventListener("mousemove", function (e) {
+    var s = cur === "eco" && ECO && e.target.closest ? e.target.closest("[data-eco-svg]") : null;
+    if (ecoHov && ecoHov !== s && document.contains(ecoHov)) ecoHover(ecoHov);
+    ecoHov = s; if (s) ecoHover(s, e);
+  });
   function ecoLive(c) { var q = c.live && Q(c.live); return q && q.p != null && !q.stale ? q : null; }
-  function ecoFind(k) { var a = String(k).split(":"); return ECO.chapters[+a[0]].items[+a[1]]; }
-  function ecoTag(c) { return c.no ? '<i title="『경제지표 9』의 ' + c.no + '번째 지표">핵심 ' + c.no + "</i>" : ""; }
-  function ecoCard(c, i) {
-    if (c.empty) return '<div class="eco"><div class="eh">' + ecoTag(c) + "<b>" + esc(c.name) + "</b><small>" + esc(c.about) + '</small></div><div class="empty-s">' + (ecoBusy ? "받는 중…" : "아직 받지 못했어요") + "</div></div>";
-    var q = ecoLive(c);
-    return '<div class="eco" data-eco="' + i + '"><div class="eh">' + ecoTag(c) + "<b>" + esc(c.name) + "</b><small>" + esc(c.about) + "</small></div>" +
-      '<div class="ev"><span class="num">' + (c.signed && c.value > 0 ? "+" : "") + ecoNum(q ? q.p : c.value, c.dec) + "</span><small>" + esc(c.unit) + "</small>" + (q ? '<span class="chp num ' + cls(q.chp) + '">' + pct(q.chp) + "</span>" : "") + "</div>" +
-      (c.state ? '<div class="es t-' + c.tone + '"><i>' + (TONE[c.tone] || "") + "</i>" + esc(c.state) + "</div>" : '<div class="es">&nbsp;</div>') + ecoSvg(c, 300, 64) +
-      '<div class="en">' + (q ? "지금 값 · 월평균 " + ecoNum(c.value, c.dec) + " (" + esc(c.asof) + ")" : esc(c.asof) + " 기준") + (c.note ? String(c.note).split(" · ").map(function (t) { return ' · <span class="nb">' + esc(t) + "</span>"; }).join("") : "") + "</div></div>";
+  function ecoTag(c) { return c.no ? '<i class="k9" title="『경제지표 9』의 ' + c.no + '번째 지표">핵심 ' + c.no + "</i>" : ""; }
+  var ecoOpen = {};  // 펼쳐 둔 지표 (이름). 시세가 갱신되어 화면을 다시 그려도 그대로
+  function ecoAll() { return ECO.chapters.reduce(function (a, c) { return a.concat(c.items); }, []).concat(ECO.firms || []); }
+  // 한 줄: 지표 · 값 · 판단 · 기준. 누르면 아래에 그래프와 읽는 법
+  function ecoRow(c) {
+    if (c.empty) return '<div class="ecr"><div class="ecb"><span class="ecn">' + ecoTag(c) + "<b>" + esc(c.name) + '</b></span><span class="w">' + (ecoBusy ? "받는 중…" : "아직 받지 못했어요") + "</span></div></div>";
+    var q = ecoLive(c), on = !!ecoOpen[c.name];
+    return '<div class="ecr' + (on ? " on" : "") + '"><button class="ecb" data-eco="' + esc(c.name) + '" aria-expanded="' + on + '"><span class="ecn">' + ecoTag(c) + "<b>" + esc(c.name) + "</b></span>" +
+      '<span class="vl"><b class="num">' + (c.signed && c.value > 0 ? "+" : "") + ecoNum(q ? q.p : c.value, c.dec) + "</b><small>" + esc(c.unit) + "</small>" + (q ? '<small class="num ' + cls(q.chp) + '">' + pct(q.chp) + "</small>" : "") + "</span>" +
+      '<span class="es t-' + c.tone + '">' + (c.state ? "<i>" + (TONE[c.tone] || "") + "</i>" + esc(c.state) : "") + "</span>" +
+      '<span class="w">' + (q ? "지금 값" : esc(c.asof)) + " · " + esc(c.freq || "") + '</span><i class="ar" aria-hidden="true">▾</i></button>' + (on ? ecoMore(c, q) : "") + "</div>";
   }
-  function ecoFirm(f) {
-    var mx = Math.max.apply(null, f.pts.map(function (p) { return Math.abs(p[1]); })) || 1, n = f.pts.length, W = 300, H = 84, bw = W / n, z = H - 16;
-    return '<div class="eco" data-sym="' + esc(f.sym) + '"><div class="eh"><i>+</i><b>' + esc(f.name) + " 영업이익</b><small>기업 주가</small></div>" +
-      '<div class="ev"><span class="num">' + ecoNum(f.value / 1e4, 1) + "</span><small>조 원 · " + esc(f.asof) + "</small>" + (f.yoy != null ? '<span class="chp num ' + cls(f.yoy) + '">전년 대비 ' + pct(f.yoy) + "</span>" : "") + "</div>" +
-      '<svg class="tall" viewBox="0 0 ' + W + " " + H + '" font-family="Inter Tight, -apple-system, Noto Sans KR, sans-serif">' + f.pts.map(function (p, i) {
-        var h = Math.max(1, Math.abs(p[1]) / mx * (z - 14)), est = /E$/.test(p[0]), x = i * bw + bw * .2, c = p[1] < 0 ? K.dn : K.up;
-        return '<rect x="' + x.toFixed(1) + '" width="' + (bw * .6).toFixed(1) + '" y="' + (z - h).toFixed(1) + '" height="' + h.toFixed(1) + '" rx="2" fill="' + c + '"' + (est ? ' opacity=".45"' : "") + "/>" +
-          '<text x="' + (i * bw + bw / 2).toFixed(1) + '" y="' + (z - h - 4).toFixed(1) + '" text-anchor="middle" font-size="10" fill="' + K.soft + '">' + ecoNum(p[1] / 1e4, 1) + '</text><text x="' + (i * bw + bw / 2).toFixed(1) + '" y="' + (H - 3) + '" text-anchor="middle" font-size="10" fill="' + K.mute + '">' + esc(p[0].slice(2, 4) + (est ? "추정" : "")) + "</text>";
-      }).join("") + '</svg><div class="en">연한 막대 = 한투 애널리스트 추정 · 출처 한국투자증권</div></div>';
+  function ecoMore(c, q) {
+    var G = ecoGeo(c);
+    return '<div class="ecd"><div class="g"><p class="lg">' + (c.second ? "<i></i>" + esc(c.name) + '<i class="d"></i>' + esc(c.second.name) : "") + '<span class="rd num">' + (G.n ? esc(ecoAt(c, G, G.n - 1)) : "") + "</span></p>" + ecoSvg(c) + "</div><div>" +
+      "<p><b>읽는 법</b>" + esc(c.how) + "</p>" + (c.book ? "<p><b>책 기준</b>" + esc(c.book) + "</p>" : "") + (c.note ? "<p><b>덧붙임</b>" + esc(c.note) + "</p>" : "") +
+      '<p class="mt">그래프는 ' + esc(c.freq || "") + (c.byday ? " (달마다 마지막 값)" : "") + (G.n ? " · " + esc(G.pts[0][0]) + "부터" : "") + (G.clip ? " · 크게 튄 때는 그래프 밖에 있어요" : "") + (q ? " · 월평균 " + ecoNum(c.value, c.dec) + " (" + esc(c.asof) + ")" : " · " + esc(c.asof) + " 기준") + " · 출처 " + esc(c.src) + "</p>" +
+      (c.sym ? '<p class="mt"><button class="re-btn" data-sym="' + esc(c.sym) + '">종목 보기</button></p>' : "") + "</div></div>";
   }
+  function ecoRows(a) { return '<div class="ecl">' + a.map(ecoRow).join("") + "</div>"; }
   function viewECO() {
     var E = ECO;
     var bar = '<div class="re-meta eco-meta">' + (ecoBusy ? '<span class="re-spin"></span>' + (E ? "새로 발표된 것이 있는지 확인 중" : "처음이라 3~4년 치를 받는 중이에요 (1분쯤)") : E && E.at ? "마지막으로 받은 때 " + kst(E.at, true) + (E.next ? " · 다음 확인 " + kst(E.next, true) : "") : "") +
       (native ? ' <button class="re-btn" data-eco-refresh' + (ecoBusy ? " disabled" : "") + ">↻ 다시 받기</button>" : "") + "</div>" +
       (ecoErr ? '<div class="re-warn">' + esc(ecoErr) + "</div>" : "") + (E && E.errors && E.errors.length ? '<div class="re-warn">못 받은 것 · ' + esc(E.errors.slice(0, 3).join(" · ")) + (E.errors.length > 3 ? " 외 " + (E.errors.length - 3) + "개" : "") + " (저장해 둔 값을 보여 줘요)</div>" : "");
     if (!E) return bar + '<section class="pn"><div class="bd"><div class="empty-s" style="padding:40px 10px">' + (native ? "경제지표를 준비하고 있어요…" : "경제지표는 맥 앱에서 받아요.") + "</div></div></section>";
-    var memo = ecoBook !== "nine", nine = [];  // 장 순서 전체 / 『경제지표 9』에 나온 것만
-    E.chapters.forEach(function (c, ci) { c.items.forEach(function (x, i) { if (x.no) nine.push([x.no, ci + ":" + i, x]); }); });
-    nine.sort(function (a, b) { return a[0] - b[0]; });
+    var memo = ecoBook !== "nine", all = ecoAll();  // 장 순서 전체 / 『경제지표 9』에 나온 것만
+    var nine = all.filter(function (x) { return x.no; }).sort(function (a, b) { return a.no - b.no; }).concat(E.firms || []), shown = memo ? all : nine;
     var seg = '<div class="eco-top"><span class="seg">' + [["memo", "전체"], ["nine", "핵심 9"]].map(function (o) {
-      return '<button data-eco-book="' + o[0] + '" class="' + ((memo ? "memo" : "nine") === o[0] ? "on" : "") + '">' + o[1] + "</button>"; }).join("") + "</span>" + bar + "</div>";
-    var key = '<div class="ivnote">' + (memo ? "<b>핵심</b> 표시는 『흔들리지 않는 투자를 위한 경제지표 9』의 지표 번호예요 · " : "") + '카드를 누르면 큰 차트와 읽는 법이 나와요 · ● 괜찮음·보통 ▲ 눈여겨볼 것 ■ 조심 · 색 판정은 널리 쓰는 읽는 법을 단순하게 옮긴 참고용이에요</div>';
+      return '<button data-eco-book="' + o[0] + '" class="' + ((memo ? "memo" : "nine") === o[0] ? "on" : "") + '">' + o[1] + "</button>"; }).join("") + '</span><span class="seg" title="그래프 기간">' + [[5, "5년"], [10, "10년"], [20, "20년"], [0, "최대"]].map(function (o) {
+      return '<button data-eco-years="' + o[0] + '" aria-pressed="' + (ecoYears === o[0]) + '" class="' + (ecoYears === o[0] ? "on" : "") + '">' + o[1] + "</button>"; }).join("") + '</span><button class="re-btn" data-eco-all>' + (shown.some(function (x) { return ecoOpen[x.name]; }) ? "모두 접기" : "모두 펼치기") + "</button>" + bar + "</div>";
+    var key = '<div class="ivnote">' + (memo ? "<b>핵심</b> 표시는 『흔들리지 않는 투자를 위한 경제지표 9』의 지표 번호예요 · " : "") + '줄을 누르면 그래프와 읽는 법이 펼쳐져요 · ● 괜찮음·보통 ▲ 눈여겨볼 것 ■ 조심 · 색 판정은 널리 쓰는 읽는 법을 단순하게 옮긴 참고용이에요</div>';
     var now = '<section class="pn eco-now c12"><div class="bd"><div class="nowc">' + (E.now || []).map(function (n) { return '<span class="es t-' + n[1] + '"><i>' + (TONE[n[1]] || "") + "</i><small>" + esc(n[0]) + "</small>" + esc(n[2]) + "</span>"; }).join("") + "</div><p>" + esc(E.say || "") + "</p></div></section>";
-    if (!memo) return seg + '<div class="grid">' + now + panel("핵심 9", "흔들리지 않는 투자를 위한 경제지표 9", '<div class="ecos">' + nine.map(function (n) { return ecoCard(n[2], n[1]); }).join("") + (E.firms || []).map(ecoFirm).join("") + "</div>" + key, { cls: "c12", ex: "9가지 + 보너스(영업이익)" }) + "</div>";
-    return seg + '<div class="grid">' + now + E.chapters.map(function (c, ci) {
+    if (!memo) return seg + '<div class="grid">' + now + panel("핵심 9", "흔들리지 않는 투자를 위한 경제지표 9", ecoRows(nine) + key, { cls: "c12", ex: "9가지 + 보너스(영업이익)" }) + "</div>";
+    return seg + '<div class="grid">' + now + E.chapters.map(function (c) {
       var qs = (c.quotes || []).map(function (g) {
         var cells = g[1].map(function (sym) {
           var q = Q(sym); if (!q || q.p == null) return "";
@@ -1033,27 +1091,29 @@
       if (c.fg) qs = '<h4 class="eco-g">공포·탐욕지수를 이루는 7가지 <small>0 공포 ~ 100 탐욕 · CNN</small></h4><div class="fgs">' + c.fg.map(function (x) {
         return '<div><span class="n">' + esc(x.n) + "<small>" + esc(x.h) + '</small></span><i class="fgb"><u class="t-' + x.s[0] + '" style="left:' + Math.max(0, Math.min(100, x.v)) + '%"></u></i><b class="num">' + x.v + '</b><span class="es t-' + x.s[0] + '">' + esc(x.s[1]) + "</span></div>";
       }).join("") + "</div>" + qs;
-      var firms = c.no === "10장" && (E.firms || []).length ? '<h4 class="eco-g">실적 (바텀업)</h4><div class="ecos">' + E.firms.map(ecoFirm).join("") + "</div>" : "";
-      return panel(c.no, c.title, '<p class="eco-say">' + esc(c.text) + "</p>" + (c.items.length ? '<div class="ecos">' + c.items.map(function (x, i) { return ecoCard(x, ci + ":" + i); }).join("") + "</div>" : "") + qs + firms,
+      var firms = c.no === "10장" && (E.firms || []).length ? '<h4 class="eco-g">실적 (바텀업)</h4>' + ecoRows(E.firms) : "";
+      return panel(c.no, c.title, '<p class="eco-say">' + esc(c.text) + "</p>" + (c.items.length ? ecoRows(c.items) : "") + qs + firms,
         { cls: "c12", ex: (c.links || []).map(function (l) { return '<a href="' + esc(l[1]) + '" target="_blank" rel="noopener">' + esc(l[0]) + " ↗</a>"; }).join(" · ") });
     }).join("") + panel("원칙", "변하지 않는 다섯 가지", '<ol class="eco-rule"><li>가격은 오르내리고 사이클은 반복되지만, 기술은 진보하고 경제는 성장한다</li><li>인플레이션은 거의 항상 있다</li><li>반도체 산업의 성장은 이어진다 (전기차·데이터센터·AI)</li><li>정치 이벤트는 반복된다</li><li>미국 증시는 길게 보면 올라왔다</li></ol>' + key, { cls: "c12", ex: "내 메모에서" }) + "</div>";
-  }
-  function openEco(c) {
-    closeDetail();
-    var q = ecoLive(c), el = document.createElement("div"); el.id = "iv-dt";
-    el.innerHTML = '<div class="dtb" role="dialog" aria-modal="true"><h3>' + (c.no ? "핵심 " + c.no + " · " : "") + esc(c.name) + " <small>" + esc(c.about) + '</small><button data-x aria-label="닫기">✕</button></h3><div class="in">' +
-      '<div><span class="px">' + ecoNum(q ? q.p : c.value, c.dec) + '</span> <span class="ecu">' + esc(c.unit) + '</span></div>' + (c.state ? '<div class="es t-' + c.tone + '"><i>' + (TONE[c.tone] || "") + "</i>" + esc(c.state) + "</div>" : "") + '<div id="iv-dtc">' + ecoSvg(c, 720, 240, true) + "</div>" +
-      (c.second ? '<p class="eco-p mt">실선 = ' + esc(c.name) + " · 점선 = " + esc(c.second.name) + "</p>" : "") + '<p class="eco-p"><b>읽는 법</b> ' + esc(c.how) + "</p>" + (c.book ? '<p class="eco-p"><b>책 기준</b> ' + esc(c.book) + "</p>" : "") +
-      '<p class="eco-p mt">' + esc(c.asof) + " 기준 · 출처 " + esc(c.src) + (c.note ? " · " + esc(c.note) : "") + "</p></div></div>";
-    document.body.appendChild(el);
-    el.addEventListener("click", function (e) { if (e.target === el || e.target.closest("[data-x]")) closeDetail(); });
   }
   document.addEventListener("click", function (e) {
     if (!e.target.closest) return;
     if (e.target.closest("[data-eco-refresh]")) { ecoCall("refresh"); return; }
     var bk = e.target.closest("[data-eco-book]");
     if (bk) { ecoBook = bk.getAttribute("data-eco-book"); try { localStorage.setItem("dailyGallery.ecoBook", ecoBook); } catch (er) {} ecoPaint(); return; }
-    var b = e.target.closest("[data-eco]"); if (b && ECO) openEco(ecoFind(b.getAttribute("data-eco")));
+    var yb = e.target.closest("[data-eco-years]");
+    if (yb) { ecoYears = +yb.getAttribute("data-eco-years"); try { localStorage.setItem("dailyGallery.ecoYears", ecoYears); } catch (er) {} ecoPaint(); return; }
+    if (e.target.closest("[data-eco-all]") && ECO) {
+      var on = Object.keys(ecoOpen).length && document.querySelector("#iv .ecr.on"); ecoOpen = {};
+      if (!on) document.querySelectorAll("#iv [data-eco]").forEach(function (x) { ecoOpen[x.getAttribute("data-eco")] = 1; });
+      ecoPaint(); return;
+    }
+    var b = e.target.closest("[data-eco]"); if (!b || !ECO) return;
+    var name = b.getAttribute("data-eco"), c = ecoAll().filter(function (x) { return x.name === name; })[0]; if (!c) return;
+    if (ecoOpen[name]) delete ecoOpen[name]; else ecoOpen[name] = 1;
+    var row = b.parentNode, box = document.createElement("div"); box.innerHTML = ecoRow(c);  // 이 줄만 바꿔서 화면이 튀지 않게
+    var nw = box.firstChild; row.parentNode.replaceChild(nw, row); nw.querySelector("[data-eco]").focus({ preventScroll: true });
+    var ab = document.querySelector("#iv [data-eco-all]"); if (ab) ab.textContent = document.querySelector("#iv .ecr.on") ? "모두 접기" : "모두 펼치기";
   });
 
   // ---------------------------------------------------------------- 지수선물: 밤·아침엔 '장전 분위기'(야간선물 먼저), 낮엔 주간 선물 먼저

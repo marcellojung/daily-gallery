@@ -186,6 +186,31 @@ def dart_fin(key, corp):
     return None
 
 
+def quarter_op(key, sym, years=None):
+    """최근 3년(또는 years 해와 그 전해) 분기 영업이익(억원) [(2026Q3, 값)] — 4분기는 연간에서 3분기까지의 합을 뺀 값"""
+    corp, y0, out = _corp(key, sym), now_kst().year, {}
+    for y in years or (y0 - 1, y0):  # 보고서마다 지난해 같은 기간 값도 들어 있다
+        got = {}
+        for rc in ("11013", "11012", "11014", "11011"):
+            rows = _json("fnlttSinglAcnt.json", key, {"corp_code": corp, "bsns_year": y, "reprt_code": rc}).get("list") or []
+            for fs in ("CFS", "OFS"):
+                r = next((x for x in rows if x.get("fs_div") == fs and x.get("sj_div") == "IS" and _name(x.get("account_nm")) in ACCOUNTS["op"][1]), None)
+                if r:
+                    got[rc] = r
+                    break
+        for yy, col in ((y - 1, "frmtrm"), (y, "thstrm")):
+            v = {rc: _num(r.get(col + "_amount")) for rc, r in got.items()}
+            for k, rc in enumerate(("11013", "11012", "11014"), 1):
+                if v.get(rc) is not None:
+                    out["%dQ%d" % (yy, k)] = v[rc]
+            nine = _num(got["11014"].get(col + "_add_amount")) if "11014" in got else None
+            if v.get("11011") is not None and nine is not None:
+                out["%dQ4" % yy] = v["11011"] - nine
+    if not out:
+        raise DartError("분기 영업이익 자료 없음")
+    return [(t, round(x / 1e8, 1)) for t, x in sorted(out.items())]
+
+
 # ---------------------------------------------------------------- 한투 종목추정실적
 def kis_fin(d):
     """응답 → 해마다 값. 비율은 10배로 오므로 나눈다. 없는 종목이면 None"""

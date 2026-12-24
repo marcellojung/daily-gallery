@@ -35,8 +35,9 @@ def parse(text):
     return sorted(rows.items()), parts
 
 
-def fetch():
-    code, body = dallasfed.get(URL, 30)
+def fetch(since=""):
+    """since(YYYY-MM-DD)를 주면 그날부터, 없으면 최근 1년"""
+    code, body = dallasfed.get(URL + ("/" + since if since else ""), 30)
     if code in (401, 403, 418, 429, 451):
         raise Refused("CNN이 요청을 거절함(HTTP %d)" % code)
     if code != 200:

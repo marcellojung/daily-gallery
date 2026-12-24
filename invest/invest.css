@@ -395,11 +395,8 @@ body.iv-on .bar { max-width: 1440px; }
 /* 경제지표 */
 #iv .ecos { display: grid; grid-template-columns: repeat(auto-fill, minmax(245px, 1fr)); gap: 12px; }
 #iv .eco { background: var(--p2); border: 1px solid var(--ln); border-radius: 14px; padding: 13px 15px 11px; min-width: 0; }
-#iv .eco[data-eco] { cursor: pointer; }
-#iv .eco[data-eco]:hover { border-color: var(--ln2); }
 #iv .eco .eh { display: flex; align-items: baseline; gap: 7px; }
 #iv .eco .eh i { font: 700 12px var(--num); color: var(--v-mute); }
-#iv .eco .eh i[title] { font: 500 11px "Noto Sans KR", sans-serif; color: var(--v-up); border: 1px solid rgba(var(--v-up-rgb), .4); border-radius: 999px; padding: 1px 7px; white-space: nowrap; flex: none; }
 #iv .eco .eh b { font-size: 14px; color: var(--hi); }
 #iv .eco .eh small { margin-left: auto; font-size: 11.5px; color: var(--v-mute); white-space: nowrap; }
 #iv .eco .ev { display: flex; align-items: baseline; gap: 5px; margin-top: 4px; flex-wrap: wrap; }
@@ -414,14 +411,27 @@ body.iv-on .bar { max-width: 1440px; }
 #iv .eco[data-sym] { cursor: pointer; }
 #iv .eco .en { font-size: 11.5px; color: var(--soft); margin-top: 5px; line-height: 1.45; }
 #iv .eco-meta { margin: 0 0 12px; }
-#iv-dt .eco-p { margin: 10px 0 0; font-size: 13.5px; line-height: 1.6; color: var(--v-ink); }
-#iv-dt .eco-p.mt { color: var(--v-soft); font-size: 12.5px; }
-#iv-dt .eco-p b { color: var(--v-hi); margin-right: 6px; }
-#iv-dt .ecu { color: var(--v-soft); font-size: 13px; }
 #iv .eco-top { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 0 0 12px; }
 #iv .eco-top .eco-meta { margin: 0 0 0 auto; }
+#iv .eco-top > .re-btn { margin: 0; }
 #iv .eco-top .re-warn { flex-basis: 100%; margin: 0; }
 #iv .eco .eh i:empty { display: none; }
+/* 한 줄 목록 + 펼치기 */
+#iv .ecl { border-top: 1px solid var(--ln); }
+#iv .ecr { border-bottom: 1px solid var(--ln); }
+#iv .ecb { display: grid; grid-template-columns: minmax(230px, 1.25fr) minmax(170px, .8fr) minmax(200px, 1.25fr) 150px 16px; gap: 14px; align-items: center; width: 100%; padding: 10px 6px; border: 0; background: transparent; color: var(--v-ink); font: 13.5px "Noto Sans KR", sans-serif; text-align: left; }
+#iv button.ecb { cursor: pointer; } #iv button.ecb:hover { background: var(--p2); } #iv .ecb:focus-visible { outline: 2px solid var(--up); outline-offset: -2px; }
+#iv .ecb .ecn { display: flex; align-items: center; gap: 8px; min-width: 0; } #iv .ecb .ecn b { font-weight: 500; color: var(--hi); }
+#iv .ecb .k9 { font: 500 11px "Noto Sans KR", sans-serif; color: var(--v-up); border: 1px solid rgba(var(--v-up-rgb), .4); border-radius: 999px; padding: 1px 7px; white-space: nowrap; flex: none; }
+#iv .ecb .vl { display: flex; align-items: baseline; gap: 5px; flex-wrap: wrap; } #iv .ecb .vl b { font-size: 17px; font-weight: 700; } #iv .ecb .vl small { font-size: 11.5px; color: var(--soft); } #iv .ecb .vl small.up { color: var(--v-up); } #iv .ecb .vl small.dn { color: var(--v-dn); }
+#iv .ecb .es { margin: 0; } #iv .ecb .w { font-size: 11.5px; color: var(--v-mute); text-align: right; white-space: nowrap; }
+#iv .ecb .ar { font-style: normal; color: var(--v-mute); transition: transform .15s; } #iv .ecr.on .ar { transform: rotate(180deg); }
+#iv .ecd { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 8px 24px; padding: 4px 6px 16px; }
+#iv .ecd svg { display: block; width: 100%; height: auto; }
+#iv .ecd p { margin: 0 0 9px; font-size: 13px; line-height: 1.6; color: var(--v-ink); word-break: keep-all; } #iv .ecd p > b { display: block; font-size: 12px; font-weight: 500; color: var(--hi); } #iv .ecd p.mt { font-size: 12px; color: var(--soft); }
+#iv .ecd .lg { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; font-size: 12px; color: var(--soft); } #iv .ecd .lg i { width: 18px; border-top: 2px solid var(--v-up); } #iv .ecd .lg .rd { margin-left: auto; color: var(--v-ink); white-space: nowrap; }
+#iv .ecd .lg { flex-wrap: wrap; } #iv .ecd .lg i.d { border-top: 2px dashed var(--v-dn); margin-left: 12px; }
+@media (max-width: 900px) { #iv .ecb { grid-template-columns: 1fr auto 16px; gap: 3px 10px; } #iv .ecb .vl { justify-content: flex-end; } #iv .ecb .es { grid-column: 1; } #iv .ecb .w { grid-column: 2; } #iv .ecb .ar { grid-column: 3; grid-row: 1; } #iv .ecd { grid-template-columns: 1fr; } }
 #iv .eco-say { margin: 0 0 12px; font-size: 13.5px; line-height: 1.65; color: var(--soft); max-width: 92ch; }
 #iv .eco-now .bd { padding: 14px 18px; }
 #iv .nowc { display: flex; flex-wrap: wrap; gap: 6px 22px; }
