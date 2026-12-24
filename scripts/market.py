@@ -38,6 +38,8 @@ import kis  # noqa: E402
 import kisfut  # noqa: E402
 import ustreasury  # noqa: E402
 import marketdb  # noqa: E402
+import tradesig  # noqa: E402
+import pricealert  # noqa: E402
 
 OUT_JS = os.path.join(DATA_DIR, "market-data.js")
 CACHE = os.path.join(DATA_DIR, "market-cache.json")
@@ -83,6 +85,8 @@ RATES_OTHER = [["US-FF", "美 연방기금금리"], ["JP10Y", "日 10년 국채"
 # [심볼, 이름, 곱할 값]
 FX = [["KRW=X", "원/달러", 1], ["JPYKRW=X", "원/100엔", 100], ["EURKRW=X", "원/유로", 1], ["CNYKRW=X", "원/위안", 1],
       ["DX-Y.NYB", "달러인덱스", 1], ["JPY=X", "엔/달러", 1], ["EURUSD=X", "달러/유로", 1]]
+FX_UNIT = {x[0]: x[2] for x in FX}  # 화면에 보여 줄 때 곱하는 수
+ALERT_SKIP_SEC = 300  # 이 안에 앱이 시세를 받았으면 예약 실행의 가격 알림 확인은 건너뜀
 # [심볼, 이름, 분류, 단위]
 # 한투 해외지수 목록에 있는 원자재만 (천연가스는 한투에 없고 Yahoo가 계속 막혀 뺌)
 CMDTY = [["CL=F", "WTI 원유", "에너지", "$/배럴"], ["BZ=F", "브렌트유", "에너지", "$/배럴"], ["DUBAI", "두바이유", "에너지", "$/배럴 · 현물"],
@@ -957,6 +961,17 @@ def oi_view():
         return {"kr": [], "cot": [], "error": str(e)[:160]}
 
 
+def signals_view(watch):
+    """관심종목 매매 신호 (모아 둔 일봉으로 계산만). 관리 탭에서 껐거나 문제가 있으면 None"""
+    if not common.settings()["trade_signals"]:
+        return None
+    try:
+        return tradesig.view(tradesig.targets(watch))
+    except Exception as e:  # noqa: BLE001
+        log("매매 신호 실패: %s" % e)
+        return None
+
+
 def refresh(watch=None):
     cfg = apply_settings()
     watch = watch or load_watch()
@@ -1059,7 +1074,7 @@ def refresh(watch=None):
         "yahoo": {"pause_until": ys.get("pause_until", 0), "last_error": ys.get("last_error", "")},
         "crypto": crypto or (old.get("crypto") if SRC["upbit"] else None),
         "settings": {"period_sec": cfg["market_period_sec"], "background": cfg["market_background"], "sources": dict(SRC), "news_sec": NEWS_SEC},
-        "brief": read_brief(), "kr_rates": kr_rates, "oi": oi_view(), "config": config(watch), "kis": kinfo, "kr_breadth": breadth,
+        "brief": read_brief(), "kr_rates": kr_rates, "oi": oi_view(), "signals": signals_view(watch), "config": config(watch), "kis": kinfo, "kr_breadth": breadth,
         "source": ("한국투자증권 Open API" + (" + Yahoo" if any(q.get("src") == "yahoo" for q in quotes.values()) else "") if kinfo["count"]
                    else "Yahoo Finance(지연 시세 포함)") + " · 업비트 · Google 뉴스",
     }
@@ -1076,11 +1091,74 @@ def refresh(watch=None):
             log("일봉 %d종목 저장%s" % (n_, " · 실패 " + "; ".join("%s %s" % x for x in list(bad_.items())[:5]) if bad_ else ""))
     except Exception as e:  # noqa: BLE001
         log("일봉 실패: %s" % e)
+    if cfg["trade_signals"]:
+        try:  # 매매 신호용 일봉 (장중 30분마다)
+            sk = kis.Kis(key, secret) if key and not kinfo["error"] else None
+            n_, bad_ = tradesig.fill(sk, curl, load_json(kis.EXCD_FILE, {}) or {},
+                                     [s for s in tradesig.targets(watch) if SRC["upbit"] or not UPBIT_RE.match(s)])
+            if n_ or bad_:
+                log("신호용 일봉 %d종목%s" % (n_, " · 실패 " + "; ".join("%s %s" % x for x in list(bad_.items())[:5]) if bad_ else ""))
+                data["signals"] = signals_view(watch)
+                write_out(data)
+        except Exception as e:  # noqa: BLE001
+            log("신호용 일봉 실패: %s" % e)
+    if data["ok"]:
+        try:  # 가격 알림·새 매매 신호 알림
+            for line in pricealert.check(data["quotes"], watch, FX_UNIT, data["signals"]):
+                log("알림: " + line)
+        except Exception as e:  # noqa: BLE001
+            log("알림 실패: %s" % e)
     log("refresh %d/%d종목(한투 %d·업비트 %d·야후 %d%s, 한투 호출 %d) %.1f초 실패 %d · 뉴스 %d%s" % (
         len(quotes) - sum(1 for q in quotes.values() if q.get("stale")), len(syms), kinfo["count"], len(uq), len(yq),
         "" if fq else "(지난 값)", kinfo["calls"],
         data["took"], len(errors), len(news), (" · 한투 오류: " + kinfo["error"]) if kinfo["error"] else ""))
     return data
+
+
+def alert_check(online=lambda: True):
+    """앱이 꺼져 있을 때의 가격 알림: 알림을 건 종목의 시세만 받아 확인한다 (30분마다 예약 실행).
+
+    받은 시세는 일부뿐이라 화면용 시세 파일에는 쓰지 않는다. 할 일이 없으면 "", 했으면 기록할 한 줄을 돌려준다.
+    """
+    apply_settings()
+    if not pricealert.armed(load_watch()) or not online():
+        return ""
+    with Lock():
+        watch = load_watch()
+        syms = pricealert.armed(watch)
+        if not syms or time.time() - (load_json(CACHE, {}) or {}).get("fetched_at", 0) < ALERT_SKIP_SEC:
+            return ""  # 앱이 방금 시세를 받으며 확인했음
+        quotes, bad = {}, []
+        coins = [s for s in syms if UPBIT_RE.match(s)]
+        if coins and SRC["upbit"]:
+            try:
+                for r in json.loads(curl("https://api.upbit.com/v1/ticker?markets=" + ",".join(coins))):
+                    quotes[r["market"]] = _upbit_q(r, "")
+            except Exception as e:  # noqa: BLE001
+                bad.append("업비트 %s" % str(e)[:80])
+        rest = [s for s in syms if s not in coins]
+        key, secret, _ = kis.credentials() if SRC["kis"] else ("", "", "")
+        if rest and key:
+            try:
+                k = kis.Kis(key, secret)
+                k.access_token()
+                base = [x[0] for x in FX] if set(rest) & kis.DERIVED_IDS else []  # 원/엔·달러인덱스 등은 다른 환율로 계산
+                quotes.update(kis_fetch(k, list(dict.fromkeys(rest + base)), {})[0])
+            except Exception as e:  # noqa: BLE001
+                bad.append("한투 %s" % str(e)[:80])
+        rest = [s for s in rest if s not in quotes and s not in NO_YAHOO]
+        ys = load_json(YAHOO_STATE, {}) or {}
+        if rest and SRC["yahoo"] and time.time() >= max(ys.get("pause_until", 0), ys.get("at", 0) + YAHOO_SEC):
+            quotes.update(fetch_quotes(rest)[0])
+        sent = pricealert.check(quotes, watch, FX_UNIT)
+        for line in sent:
+            log("알림: " + line)
+        miss = [s for s in syms if s not in quotes]
+        if miss:
+            bad.append("못 받은 종목 " + ", ".join(miss[:5]))
+        line = "가격 알림 확인 %d종목 · 알림 %d건%s" % (len(syms) - len(miss), len(sent), " · " + "; ".join(bad) if bad else "")
+        log(line)
+        return line
 
 
 def normalize(market, symbol):
@@ -1430,6 +1508,8 @@ def main(argv):
         try:
             req = json.loads(sys.stdin.read() or "{}")
             res = handle(req)
+            if isinstance(res.get("data"), dict):
+                res["data"]["alerts"] = pricealert.view()  # 화면용 (시세 파일에는 안 씀)
         except Exception as e:  # noqa: BLE001
             log("error %s" % e)
             res = {"ok": False, "error": str(e)[:200], "data": load_json(CACHE, None)}

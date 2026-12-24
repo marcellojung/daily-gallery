@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import subprocess
 from datetime import datetime, timedelta, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -33,6 +34,16 @@ def load_json(path, default):
             return json.load(f)
     except (OSError, ValueError):
         return default
+
+
+def mac_notify(text, title="데일리 갤러리"):
+    """맥 알림 하나. 보냈으면 True (맥 설정에서 꺼 두었는지는 알 수 없다)"""
+    try:
+        return subprocess.run(["/usr/bin/osascript", "-e", "on run argv", "-e",
+                               "display notification (item 1 of argv) with title (item 2 of argv)", "-e", "end run", text, title],
+                              capture_output=True, timeout=15).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def save_json(path, value):
@@ -118,6 +129,10 @@ SETTINGS_SCHEMA = [
     {"key": "market_yahoo_pause_sec", "group": "투자 시세", "label": "Yahoo 429 뒤 쉬는 시간", "type": "int", "default": 900, "min": 60, "max": 7200, "unit": "초"},
     {"key": "kis_interval", "group": "투자 시세", "label": "한투 요청 사이 최소 간격", "type": "float", "default": 0.08, "min": 0.06, "max": 1.0, "unit": "초",
      "help": "kis-autotrader와 같은 앱키를 쓰면 조금 늘려 두세요(0.1~0.2)."},
+    {"key": "trade_signals", "group": "투자 시세", "label": "매매 신호 보기", "type": "bool", "default": True,
+     "help": "관심종목의 일봉으로 120일선 지지·구름 진입·거래량 돌파를 찾아요. 보여 주기만 하고 주문은 하지 않아요."},
+    {"key": "alert_signals", "group": "투자 시세", "label": "새 매매 신호 알림", "type": "bool", "default": True,
+     "help": "새 신호가 나오면 맥 알림으로 알려요(종목·신호마다 하루 한 번). 가격 알림은 종목을 눌러 여는 창에서 정해요."},
     {"key": "crypto_top", "group": "투자 시세", "label": "가상자산 히트맵·순위 코인 수", "type": "int", "default": 30, "min": 10, "max": 60, "unit": "개"},
     # 부동산 (투자 탭 '부동산')
     {"key": "realestate_sec", "group": "부동산", "label": "실거래가 갱신 주기", "type": "int", "default": 21600, "min": 1800, "max": 86400, "unit": "초",

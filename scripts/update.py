@@ -20,7 +20,7 @@ import time
 from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import DATA_DIR, KST, ensure_dirs, load_json, now_kst, save_json, settings, update_slots  # noqa: E402
+from common import DATA_DIR, KST, ensure_dirs, load_json, mac_notify, now_kst, save_json, settings, update_slots  # noqa: E402
 
 LAST_PATH = os.path.join(DATA_DIR, "last_update.json")
 RUNNING_PATH = os.path.join(DATA_DIR, "running.json")
@@ -144,13 +144,7 @@ def notify(items):
     for key, text in items:
         if sent.get(key) == today:
             continue
-        try:
-            r = subprocess.run(["/usr/bin/osascript", "-e", "on run argv", "-e",
-                                "display notification (item 1 of argv) with title \"데일리 갤러리\"", "-e", "end run", text],
-                               capture_output=True, timeout=15)
-        except (OSError, subprocess.SubprocessError):
-            continue
-        if r.returncode == 0:
+        if mac_notify(text):
             sent[key] = today
             print("알림: " + text, flush=True)
     save_json(NOTIFY_PATH, sent)
@@ -343,6 +337,15 @@ def main():
                     help="youtube: 새 영상 확인·요약·페이지 갱신(기본) / retry: 실패한 채널만 다시 수집 / rebuild: 페이지·DB만 다시 만들기 / subs: 설명 기반 요약의 자막 다시 받기")
     args = ap.parse_args()
     ensure_dirs()
+
+    if args.source == "schedule":
+        try:  # 가격 알림: 앱이 꺼져 있어도 30분마다. 수집이 오래 걸려도 밀리지 않게 맨 먼저
+            import market
+            line = market.alert_check(lambda: wait_online(60))
+            if line:
+                print("%s %s" % (now_kst().strftime("[%Y-%m-%d %H:%M:%S]"), line), flush=True)
+        except Exception as exc:
+            print("가격 알림 확인 실패: %s" % exc, flush=True)
 
     lock = open(os.path.join(DATA_DIR, "update.lock"), "w")
     try:

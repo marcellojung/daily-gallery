@@ -199,7 +199,7 @@
       (basket.length ? panel("HMAP", "가상자산 히트맵 · 칸 크기 = " + (by === "mcap" ? "시가총액" : "24시간 거래대금") + " (제곱근)", heatmap(basket, "cr"), { cls: "c8 hmp", np: true, ex: hmEx }) : panel("HMAP", "업비트 히트맵", '<div class="empty-s">업비트 시세를 아직 받지 못했어요</div>', { cls: "c8" })) +
       '<div class="c4 stack">' + panel("KIMP", "김치 프리미엄", kim, { np: true }) + panel("BRD", "업비트 전체 상승·하락", brd || '<div class="empty-s">—</div>') + panel("MOV", "등락 상위", mov) + "</div>" +
       watchPanel(["cr"], "c7") + panel("VOL", (by === "mcap" ? "시가총액" : "거래대금") + " 상위", vol, { cls: "c5", np: true, ex: by === "mcap" ? "시총 = CoinGecko 유통량 × 업비트 가격" : "업비트 원화" }) +
-      newsPanel("cr", 12, "NWS", "가상자산 뉴스", "c12") + "</div>";
+      sigPanel(["cr"], "c12") + newsPanel("cr", 12, "NWS", "가상자산 뉴스", "c12") + "</div>";
   }
 
   // ---------------------------------------------------------------- 부동산 (아파트 실거래가 · 관심단지 · 지수) — scripts/realestate.py
@@ -485,6 +485,7 @@
   function setData(d) {
     if (!d || !d.quotes) return;
     M = d; NAME = {}; MUL = {}; FXSET = {};
+    if (d.alerts && window.AlertView) window.AlertView.set(d.alerts);
     var c = d.config || {};
     ["futures_kr", "eco_stocks", "indices_kr", "indices_us", "indices_global", "rates_us", "rates_other", "fx", "cmdty", "crypto", "bond_etf", "basket_kr", "basket_us"].forEach(function (k) {
       (c[k] || []).forEach(function (x) { NAME[x[0]] = x[1]; if (["rates_us", "rates_other", "fx", "cmdty", "crypto", "bond_etf"].indexOf(k) >= 0) FXSET[x[0]] = 1; });
@@ -808,7 +809,7 @@
   function qrow(sym, name, opt) {
     opt = opt || {};
     var q = Q(sym), y = opt.yield;
-    return '<tr data-sym="' + esc(sym) + '"' + (q && q.stale ? ' class="stale" title="이번에 받지 못해 지난 값이에요"' : "") + '><td class="nmc">' + esc(name || nm(sym)) + (opt.code ? "<small>" + esc(sym.replace(/\.(KS|KQ)$/, "")) + "</small>" : "") + "</td>" +
+    return '<tr data-sym="' + esc(sym) + '"' + (q && q.stale ? ' class="stale" title="이번에 받지 못해 지난 값이에요"' : "") + '><td class="nmc">' + esc(name || nm(sym)) + (opt.code ? "<small>" + esc(sym.replace(/\.(KS|KQ)$/, "")) + "</small>" : "") + (opt.del && window.SigView ? window.SigView.badge(M && M.signals, sym) : "") + (opt.del && window.AlertView ? window.AlertView.badge(sym) : "") + "</td>" +
       '<td class="n">' + (y ? (q && q.p != null ? q.p.toFixed(3) + "%" : "—") : price(sym)) + "</td>" +
       '<td class="n ' + cls(q && q.ch) + '">' + (y ? bp(sym) : chg(sym)) + "</td>" +
       '<td class="n"><span class="chp ' + cls(q && q.chp) + '">' + pct(q && q.chp) + "</span></td>" +
@@ -846,6 +847,13 @@
     var body = n ? qtable(groups, { code: true, extra: rangeCell, extraHead: "<th>일중 범위</th><th>52주</th>", extraCols: 2, del: true })
       : '<div class="empty-s">관심종목이 없어요. 오른쪽 위 칸에 한글 이름이나 종목코드·티커를 넣어 추가하세요.</div>';
     return panel("WL", "관심종목" + (mk ? " · " + label[mk] : " · 전체"), body, { cls: cls, ex: add, np: true });
+  }
+  // 매매 신호 (invest/signals.js · scripts/tradesig.py)
+  var sigKit = { panel: panel, cls: cls, pct: pct, num: function (sym, v) { v *= mul(sym); return fmt(v, decOf(sym, v)); } };
+  function sigPanel(mks, c) {
+    if (!window.SigView || !M || !M.signals) return "";
+    var list = []; mks.forEach(function (k) { if (k !== "fx") watchList(k).forEach(function (w) { list.push([w.symbol, w.name]); }); });
+    return window.SigView.panel(M.signals, list, sigKit, c);
   }
   function indexCard(sym, W, H) {
     var q = Q(sym);
@@ -1088,7 +1096,7 @@
     var sb = '<h4 style="margin:2px 0 4px;font-size:11px;color:' + K.soft + '">국내 대형주</h4>' + sectorBars(cfg("basket_kr")) +
       '<h4 style="margin:10px 0 4px;font-size:11px;color:' + K.soft + '">미국 대형주</h4>' + sectorBars(cfg("basket_us"));
     return '<div class="grid">' + watchPanel(MKS, "c7") +
-      '<div class="c5 stack">' + newsPanel(null, 14, "TOP", "주요 뉴스", "") + panel("SEC", "업종별 등락 (대형주 비중 가중)", sb) + "</div></div>";
+      '<div class="c5 stack">' + newsPanel(null, 14, "TOP", "주요 뉴스", "") + panel("SEC", "업종별 등락 (대형주 비중 가중)", sb) + "</div>" + sigPanel(MKS, "c12") + (window.AlertView ? window.AlertView.panel("c12") : "") + "</div>";
   }
   // 시황 인포그래픽 (예전 '시황 인포그래픽' 탭): 날짜 고르기 + 그날 인포그래픽
   function infoList() { return ((window.GALLERY && window.GALLERY.infographics) || []).slice().sort(function (a, b) { return a.date < b.date ? 1 : -1; }); }
@@ -1195,7 +1203,7 @@
       '<div class="c4 stack">' + panel("FX", "환율", miniStrip(["KRW=X", "JPYKRW=X", "EURKRW=X", "CNYKRW=X"])) +
       panel("BRD", "상승·하락 · 업종", marketBreadth() + breadth(b) + sectorBars(b)) + panel("MOV", "등락 상위", movers(b, 5)) + "</div>" +
       panel("OI", "선물 미결제약정 · 국내 지수선물", krOI(), { cls: "c12" }) +
-      watchPanel(["kr"], "c8") + newsPanel("kr", 14, "NWS", "국내 증시 뉴스", "c4") + "</div>";
+      watchPanel(["kr"], "c8") + newsPanel("kr", 14, "NWS", "국내 증시 뉴스", "c4") + sigPanel(["kr"], "c12") + "</div>";
   }
   function viewUS() {
     var b = cfg("basket_us"), main = ["^GSPC", "^IXIC", "^DJI", "^SOX"];
@@ -1206,7 +1214,7 @@
       '<div class="c4 stack">' + panel("BRD", "상승·하락 · 업종", breadth(b) + sectorBars(b)) + panel("MOV", "등락 상위", movers(b, 5)) +
       panel("WEI", "아시아 · 유럽 지수", qtable([{ rows: cfg("indices_global") }]), { np: true }) + "</div>" +
       panel("COT", "미국 지수선물 미결제약정 · CFTC 주간", cotOI("us"), { cls: "c12" }) +
-      watchPanel(["us"], "c8") + newsPanel("us", 14, "NWS", "해외 증시 뉴스", "c4") + "</div>";
+      watchPanel(["us"], "c8") + newsPanel("us", 14, "NWS", "해외 증시 뉴스", "c4") + sigPanel(["us"], "c12") + "</div>";
   }
   function yieldCurve() {
     var r = cfg("rates_us"), W = 560, H = 210, L = 40, R = 16, T = 18, B = 26;
@@ -1469,7 +1477,7 @@
       '</span><span class="rgi" id="iv-rgi"></span></div><div id="iv-dtc">' + bigChart(sym, 720, 240) + "</div>" +
       "<dl>" + [[q.bn ? "주간 종가" : "전일 종가", f(q.pc)], ["고가", f(q.hi)], ["저가", f(q.lo)], ["거래량", vol(q.vol)], ["52주 최고", f(q.h52)], ["52주 최저", f(q.l52)], ["상태", lightText(q.st)],
         ["기준 시각", kst(q.t, true) + (q.stale ? " (지난 값)" : "")], ["출처", q.src === "kis" ? "한국투자증권" : q.src === "upbit" ? "업비트" : q.src === "ust" ? "미국 재무부 (" + (q.asof || "") + ")" : "Yahoo Finance"],
-        ["차트", q.sk === "d" ? "최근 20거래일 (일별)" : "오늘 일중 (5분)"]].map(function (x) { return "<div><dt>" + x[0] + "</dt><dd" + (x[0] === "차트" ? ' id="iv-rgk"' : "") + ">" + esc(x[1]) + "</dd></div>"; }).join("") + "</dl>" +
+        ["차트", q.sk === "d" ? "최근 20거래일 (일별)" : "오늘 일중 (5분)"]].map(function (x) { return "<div><dt>" + x[0] + "</dt><dd" + (x[0] === "차트" ? ' id="iv-rgk"' : "") + ">" + esc(x[1]) + "</dd></div>"; }).join("") + "</dl>" + (window.SigView ? window.SigView.detail(M.signals, sym, sigKit) : "") + (window.AlertView && !fut ? window.AlertView.detail(sym) : "") +
       '<div class="act">' + (fut ? "" : '<button data-tw class="' + (w ? "on" : "") + '">' + (w ? "★ 관심종목 (빼기)" : "☆ 관심종목에 넣기") + "</button>" +
       '<a href="' + esc(link) + '" target="_blank" rel="noopener">' + (kr ? "네이버 증권 ↗" : coin ? "업비트 ↗" : "Yahoo Finance ↗") + "</a>") + '<span class="hint">Esc 닫기 · 통화 ' + esc(q.cur || "") + "</span></div></div></div>";
     document.body.appendChild(el);
@@ -1618,6 +1626,7 @@
     if (native && !loading && Date.now() - lastFetch() >= periodMs() && Date.now() - lastTry >= 15000) refresh(false);
     if (!native && !lastTry) lastTry = Date.now();
   };
+  window.InvestKit = { esc: esc, cls: cls, pct: pct, panel: panel, toast: toast, native: native, num: sigKit.num, mul: mul, nm: nm, quote: Q, inWatch: inWatch, render: function () { if (onTab()) render(); }, K: function () { return K; } };
   window.leaveInvest = function () { closeDetail(); closeSug(); };
 
   setData(window.MARKET);
