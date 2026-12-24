@@ -1,0 +1,39 @@
+/* 투자 탭 6 부동산 › 갈아타기 계산 (movecalc.js). 색은 invest.css의 --v-* 변수를 그대로 써서 라이트·다크를 따라가요 */
+#iv .mv-tabs { margin-bottom: 14px; } #iv .mv-tabs .seg button { font-size: 13.5px; padding: 4px 16px; }
+#iv .mv-w { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 14px; align-items: start; }
+#iv .mv-in, #iv #mv-res { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+#iv .mv-out { position: sticky; top: 70px; max-height: calc(100vh - 84px); overflow-y: auto; border-radius: 16px; }
+#iv .mv-bar { display: flex; align-items: center; gap: 10px; padding-bottom: 12px; position: sticky; top: 0; z-index: 1; background: var(--v-bg); }
+#iv .mv-bar .mv-x { margin-left: auto; }
+#iv .mv-b { border: 1px solid var(--up); background: transparent; color: var(--up); font: 700 12.5px "Noto Sans KR", sans-serif; padding: 5px 16px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+#iv .mv-b.on, #iv .mv-b.sure, #iv .mv-b:hover:not(:disabled) { background: var(--up); color: var(--v-on); } #iv .mv-b:disabled { opacity: .5; cursor: default; }
+#iv .mv-x { border: 0; background: transparent; color: var(--v-mute); font: 12px "Noto Sans KR", sans-serif; cursor: pointer; padding: 5px 6px; } #iv .mv-x:hover, #iv .mv-x.sure { color: var(--up); }
+#iv .mv-g { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; margin: 4px 0 12px; }
+#iv .mv-f { display: flex; flex-direction: column; gap: 4px; position: relative; min-width: 0; }
+#iv .mv-f > span { font-size: 12px; color: var(--soft); display: flex; justify-content: space-between; gap: 8px; } #iv .mv-f > span small { font-size: 11.5px; color: var(--hi); white-space: nowrap; }
+#iv .mv-f input, #iv .mv-f select, #iv .mv-f output { display: block; width: 100%; height: 36px; box-sizing: border-box; background: var(--v-deep); border: 1px solid var(--ln2); border-radius: 10px; color: var(--v-ink); padding: 7px 12px; font: 13.5px/20px var(--num), "Noto Sans KR", sans-serif; color-scheme: dark; }
+[data-theme="light"] #iv .mv-f input, [data-theme="light"] #iv .mv-f select { color-scheme: light; }
+#iv .mv-f input:focus, #iv .mv-f select:focus { outline: none; border-color: var(--up); } #iv .mv-f input::placeholder { color: var(--v-mute); }
+#iv .mv-f input[data-mv-money], #iv .mv-f output { text-align: right; padding-right: 44px; } #iv .mv-f input[data-mv-dec] { text-align: right; padding-right: 36px; }
+#iv .mv-f output { background: transparent; border-style: dashed; }
+#iv .mv-f em { position: absolute; right: 12px; bottom: 9px; font-style: normal; font-size: 12px; line-height: 18px; color: var(--v-mute); pointer-events: none; }
+#iv .mv-a { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; align-items: end; margin-bottom: 12px; } #iv .mv-a .mv-n { grid-column: 1 / -1; margin: 5px 0 0; }
+#iv .mv-ao, #iv .mv-r { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-height: 36px; } #iv .mv-r { margin-bottom: 8px; } #iv .mv-r > span:first-child:not(.seg) { font-size: 12px; color: var(--soft); }
+#iv .mv-ao .seg, #iv .mv-r .seg { margin-right: 0; } #iv .mv-ao .seg button, #iv .mv-r .seg button { white-space: nowrap; }
+#iv .mv-c { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--v-ink); cursor: pointer; white-space: nowrap; } #iv .mv-c input { accent-color: var(--up); margin: 0; }
+#iv .mv-n { color: var(--v-mute); font-size: 12px; line-height: 1.6; margin: 0; }
+#iv .mv-p h4 { margin: 6px 0 4px; font-size: 13px; color: var(--v-ink); }
+#iv .mv-o { display: block; } #iv .mv-o > summary { display: flex; align-items: center; gap: 8px; padding: 12px 16px; font-size: 14px; font-weight: 700; color: var(--hi); cursor: pointer; list-style: none; }
+#iv .mv-o > summary::-webkit-details-marker { display: none; } #iv .mv-o > summary .code { font: 500 10.5px var(--num); color: var(--v-mute); border: 1px solid var(--ln2); border-radius: 6px; padding: 0 5px; }
+#iv .mv-o > summary .ex { margin-left: auto; font-weight: 400; font-size: 12px; color: var(--soft); } #iv .mv-o > summary .ex::after { content: " · 펼치기"; } #iv .mv-o[open] > summary .ex::after { content: " · 접기"; }
+#iv .mv-o > summary:focus-visible, #iv #iv-mv button:focus-visible { outline: 2px solid var(--up); outline-offset: -2px; }
+#iv .mv-big { background: var(--v-deep); border-radius: 12px; padding: 12px 14px; margin: 2px 0 10px; } #iv .mv-big span, #iv .mv-big small { display: block; font-size: 12.5px; color: var(--soft); }
+#iv .mv-big b { display: block; font: 700 25px/1.35 var(--num), "Noto Sans KR", sans-serif; color: var(--v-ink); } #iv .mv-big.up b { color: var(--up); }
+#iv .mv-t > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 5px 2px; font-size: 13px; border-bottom: 1px solid var(--v-row); }
+#iv .mv-t span { color: var(--soft); } #iv .mv-t b { color: var(--v-ink); font: 500 13.5px var(--num), "Noto Sans KR", sans-serif; white-space: nowrap; }
+#iv .mv-t .sum { border-bottom-color: var(--ln2); } #iv .mv-t .sum span { color: var(--v-ink); font-weight: 700; } #iv .mv-t .sum b { font-weight: 700; } #iv .mv-t .sum.up b { color: var(--up); } #iv .mv-t small { font-weight: 400; color: var(--v-mute); margin-left: 4px; }
+#iv .mv-stale { margin: 0 0 10px; } #iv .mv-use { margin-top: 12px; text-align: right; }
+#iv .mv-scr { overflow-x: auto; } #iv .mv-scr table.q td.mv-l { text-align: left; } #iv .mv-scr table.q td.mv-l small { display: block; margin: 0; white-space: normal; } #iv .mv-scr table.q th:nth-child(2) { text-align: left; } #iv .mv-scr td.mv-neg b { color: var(--up); }
+#iv #iv-mv .foot a { color: var(--soft); }
+@media (max-width: 1000px) { #iv .mv-w { grid-template-columns: minmax(0, 1fr); } #iv .mv-out { position: static; max-height: none; } #iv .mv-bar { position: static; } }
+@media (max-width: 560px) { #iv .mv-g, #iv .mv-a { grid-template-columns: minmax(0, 1fr); gap: 10px; } }

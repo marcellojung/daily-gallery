@@ -204,6 +204,8 @@
 
   // ---------------------------------------------------------------- 부동산 (아파트 실거래가 · 관심단지 · 지수) — scripts/realestate.py
   var reArm = "";  // 빼기 버튼을 한 번 누른 상태 ("reg:코드" / "cx:키")
+  var reView = "deal";  // 부동산 하위 화면: deal(실거래가) | move(갈아타기 계산, movecalc.js)
+  try { if (localStorage.getItem("dailyGallery.reView") === "move") reView = "move"; } catch (e) {}
   var RE = window.REALESTATE || null, reLoading = false, reChecking = false, reErr = "", reSig = null, reSel = "", reTried = 0;
   // 평형 필터: 흔히 말하는 'n평형'(공급면적)은 전용면적 × 약 1.32 ÷ 3.3058로 어림 (단지마다 조금씩 다름)
   var rePy = 0;  // 0 = 전체, 20 = 20평대 이하, 30, 40, 50 = 50평대 이상
@@ -375,6 +377,8 @@
       '<div class="ivnote">단지마다 위 평형 필터 안에서 최근 1년 거래가 가장 많은 타입 하나를 골라, 달마다 거래가의 중간값(해제 뺌)으로 비교해요. 거래가 없는 달은 건너뛰어 이어 그려요. 변화율은 마지막 거래 달 중위가 ↔ 3·6·12개월 전 달(없으면 그 전 가장 가까운 달). 기간 최고가 대비 = 마지막 거래 ÷ 받아 둔 기간의 최고 거래가.</div>';
   }
   function viewRE() {
+    var tabs = '<div class="mv-tabs"><span class="seg">' + [["deal", "실거래가"], ["move", "갈아타기 계산"]].map(function (o) { return '<button data-re-view="' + o[0] + '" class="' + (reView === o[0] ? "on" : "") + '">' + o[1] + "</button>"; }).join("") + "</span></div>";
+    if (reView === "move" && window.MoveCalc) return tabs + window.MoveCalc.html();
     var R = RE || {}, w = R.watch || { regions: [], complexes: [] };
     var status = reLoading ? '<span class="re-spin"></span>국토부에서 받는 중…' :
       (R.refreshed_at ? "국토부 수신 " + kst(R.refreshed_at, true) + (R.next_at ? " · 다음 " + kst(R.next_at) : "") : "") +
@@ -414,7 +418,7 @@
       : '<div class="empty-s">' + (R.reb_key ? "부동산원 지수를 받지 못했어요" : "한국부동산원 R-ONE 인증키(<code>REB_KEY</code>)를 넣으면 주간 아파트 매매가격지수(전국·수도권·서울)를 보여 줘요") + "</div>";
     var pyBar = '<div class="re-pybar"><span>평형</span>' + PYS.map(function (o) { return '<button data-re-py="' + o[0] + '" class="' + (rePy === o[0] ? "on" : "") + '">' + o[1] + "</button>"; }).join("") +
       '<small>공급면적 어림(전용 × 1.32) · 59㎡≈24평형 · 84㎡≈34평형 · 114㎡≈46평형 · 단지마다 1~2평 다를 수 있어요</small></div>';
-    return pyBar + '<div class="grid">' +
+    return tabs + pyBar + '<div class="grid">' +
       panel("REG", "관심 지역 · 단지", regPanel, { cls: "c4" }) +
       panel("NEW", newTitle, keyMsg + dealTbl, { cls: "c8", np: true, ex: "국토교통부 실거래가 · 신고가·해제 표시" }) +
       panel("CMP", "관심단지 가격 비교 · 월별 중위 거래가", cmpPanel(R), { cls: "c12", ex: "국토교통부 실거래 · 평형 필터 적용" }) +
@@ -1353,6 +1357,10 @@
       if (keep2) restoreInput(keep2);
       return;
     }
+    if (cur === "re" && reView === "move" && document.getElementById("iv-mv")) {  // 갈아타기 계산도 movecalc.js가 따로 그림
+      var tp4 = document.querySelector("#iv .tape"); if (tp4) tp4.outerHTML = tape();
+      paintStatus(); return;
+    }
     // 입력 중이던 칸은 다시 그린 뒤에도 그대로
     var ae = document.activeElement, keep = ae && ae.id && ae.id.indexOf("iv-") === 0 ? { id: ae.id, v: ae.value, s: ae.selectionStart } : null;
     var fk = SUBS.map(function (s) { return '<a href="#invest/' + s[0] + '" class="' + (s[0] === cur ? "on" : "") + '"><b>' + s[2] + "</b>" + esc(s[1]) + "</a>"; }).join("");
@@ -1519,6 +1527,8 @@
     var t = e.target;
     if (t.closest("#iv [data-rf]")) { refresh(true); return; }
     // 부동산
+    var rvb = t.closest("#iv [data-re-view]");
+    if (rvb) { reView = rvb.getAttribute("data-re-view"); try { localStorage.setItem("dailyGallery.reView", reView); } catch (er) {} render(); return; }
     var cmb = t.closest("#iv [data-re-cmp]");
     if (cmb) { reCmp = cmb.getAttribute("data-re-cmp"); try { localStorage.setItem("dailyGallery.reCmp", reCmp); } catch (er) {} render(); return; }
     var pyb = t.closest("#iv [data-re-py]");
@@ -1597,7 +1607,7 @@
     }
     if (e.metaKey || e.ctrlKey || e.altKey || document.getElementById("nm")) return;
     if (/^[1-7]$/.test(e.key)) { e.preventDefault(); location.hash = "invest/" + SUBS[+e.key - 1][0]; }
-    else if (e.key === "r" || e.key === "R" || e.key === "ㄱ") { e.preventDefault(); if (cur === "re") { if (!reLoading) reCall({ sub: "refresh" }); } else if (cur === "eco") ecoCall("refresh"); else refresh(true); }
+    else if (e.key === "r" || e.key === "R" || e.key === "ㄱ") { e.preventDefault(); if (cur === "re" && reView !== "move") { if (!reLoading) reCall({ sub: "refresh" }); } else if (cur === "eco") ecoCall("refresh"); else refresh(true); }
     else if (e.key === "/") { e.preventDefault(); var g = document.getElementById("iv-go"); if (g) g.focus(); }
   });
 
