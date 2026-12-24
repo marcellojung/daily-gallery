@@ -15,7 +15,7 @@
     var cb = pend[r]; delete pend[r]; if (cb) cb(res || { ok: false });
   };
   function call(body, cb) {
-    var r = ++N; body.op = "alert"; pend[r] = cb;
+    var r = ++N; body.op = body.op || "alert"; pend[r] = cb;
     window.webkit.messageHandlers.gallery.postMessage({ action: "admin", req: r, payload: body });
     setTimeout(function () { if (pend[r]) { delete pend[r]; cb({ ok: false, error: "앱이 답하지 않아요. 잠시 뒤 다시 해 주세요" }); } }, 60000);
   }
@@ -105,5 +105,5 @@
   document.addEventListener("keydown", function (e) {
     if (e.key === "Enter" && !e.isComposing && e.target.matches && e.target.matches("#iv-al [data-al-k]")) { e.preventDefault(); save(e.target.closest("#iv-al")); }
   });
-  window.AlertView = { set: set, badge: badge, panel: panel, detail: detail };
+  window.AlertView = { set: set, badge: badge, panel: panel, detail: detail, call: call };
 })();

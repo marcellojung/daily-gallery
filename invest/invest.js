@@ -1477,7 +1477,7 @@
       '</span><span class="rgi" id="iv-rgi"></span></div><div id="iv-dtc">' + bigChart(sym, 720, 240) + "</div>" +
       "<dl>" + [[q.bn ? "주간 종가" : "전일 종가", f(q.pc)], ["고가", f(q.hi)], ["저가", f(q.lo)], ["거래량", vol(q.vol)], ["52주 최고", f(q.h52)], ["52주 최저", f(q.l52)], ["상태", lightText(q.st)],
         ["기준 시각", kst(q.t, true) + (q.stale ? " (지난 값)" : "")], ["출처", q.src === "kis" ? "한국투자증권" : q.src === "upbit" ? "업비트" : q.src === "ust" ? "미국 재무부 (" + (q.asof || "") + ")" : "Yahoo Finance"],
-        ["차트", q.sk === "d" ? "최근 20거래일 (일별)" : "오늘 일중 (5분)"]].map(function (x) { return "<div><dt>" + x[0] + "</dt><dd" + (x[0] === "차트" ? ' id="iv-rgk"' : "") + ">" + esc(x[1]) + "</dd></div>"; }).join("") + "</dl>" + (window.SigView ? window.SigView.detail(M.signals, sym, sigKit) : "") + (window.AlertView && !fut ? window.AlertView.detail(sym) : "") +
+        ["차트", q.sk === "d" ? "최근 20거래일 (일별)" : "오늘 일중 (5분)"]].map(function (x) { return "<div><dt>" + x[0] + "</dt><dd" + (x[0] === "차트" ? ' id="iv-rgk"' : "") + ">" + esc(x[1]) + "</dd></div>"; }).join("") + "</dl>" + (window.SigView ? window.SigView.detail(M.signals, sym, sigKit) : "") + (window.AlertView && !fut ? window.AlertView.detail(sym) : "") + (window.CompanyView ? window.CompanyView.detail(sym) : "") +
       '<div class="act">' + (fut ? "" : '<button data-tw class="' + (w ? "on" : "") + '">' + (w ? "★ 관심종목 (빼기)" : "☆ 관심종목에 넣기") + "</button>" +
       '<a href="' + esc(link) + '" target="_blank" rel="noopener">' + (kr ? "네이버 증권 ↗" : coin ? "업비트 ↗" : "Yahoo Finance ↗") + "</a>") + '<span class="hint">Esc 닫기 · 통화 ' + esc(q.cur || "") + "</span></div></div></div>";
     document.body.appendChild(el);

@@ -78,6 +78,8 @@
 </ul>
 <h3>키보드</h3>
 <p><kbd>1</kbd>~<kbd>6</kbd> 화면 전환 · <kbd>R</kbd> 지금 새로 받기 · <kbd>/</kbd> 명령줄 · <kbd>Esc</kbd> 창 닫기</p>
+<h3>실적·공시</h3>
+<p>국내 종목을 누르면 열리는 창 아래쪽에 <b>최근 3년 실적과 증권사 추정 2년</b>, <b>최근 공시</b>가 나와요. 공시를 누르면 DART 원문이 열려요. 관심종목에 새 공시가 올라오면 맥 알림도 떠요(평일 7~20시, 30분마다). 공시와 알림에는 <a href="https://opendart.fss.or.kr">OpenDART</a> 무료 인증키가 필요해요. <code>keys.env</code>에 <code>OPENDART_API_KEY=받은키</code>로 넣어 주세요. 추정치는 증권사 예상이라 실제와 다를 수 있어요.</p>
 <h3>가격 알림</h3>
 <p>관심종목을 누르면 열리는 창에서 <b>목표가 · 매수 희망가 · 손절가</b>를 적고 저장하면, 닿을 때 맥 알림이 한 번 떠요. 투자 탭을 보는 동안에는 시세를 받을 때마다, 그 밖에는 앱이 꺼져 있어도 30분마다 확인해요(맥이 켜져 있을 때). 다른 탭을 볼 때도 자주 확인하려면 관리 탭의 <b>투자 탭을 안 볼 때도 갱신</b>을 켜세요. 알림이 안 보이면 종합 화면 '가격 알림' 표의 <b>알림 시험</b>을 눌러 보고, 맥 설정 › 알림 › 스크립트 편집기를 허용해 주세요.</p>
 <h3>매매 신호</h3>
@@ -184,7 +186,7 @@
   <tr><td><code>data/*.json</code></td><td>시세·차트·토큰 같은 잠깐 쓰는 캐시. 지워도 다시 받아요.</td></tr>
   <tr><td><code>settings.json</code></td><td>관리 탭 설정</td></tr>
   <tr><td><code>watchlist.json</code></td><td>관심종목 (kr / us / fx / cr)</td></tr>
-  <tr><td><code>keys.env</code></td><td>공공데이터포털·부동산원 인증키 (부동산, git에 안 올라감)</td></tr>
+  <tr><td><code>keys.env</code></td><td>공공데이터포털·부동산원 인증키(부동산), OpenDART 인증키(공시). git에 안 올라감</td></tr>
   <tr><td><code>realestate.json</code></td><td>부동산 관심 지역·단지</td></tr>
   <tr><td><code>kis.env</code></td><td>한투 앱키 (git에 안 올라감, 남에게 보내지 마세요)</td></tr>
 </table>

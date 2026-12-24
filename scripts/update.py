@@ -346,6 +346,14 @@ def main():
                 print("%s %s" % (now_kst().strftime("[%Y-%m-%d %H:%M:%S]"), line), flush=True)
         except Exception as exc:
             print("가격 알림 확인 실패: %s" % exc, flush=True)
+        try:  # 관심종목 새 공시
+            import company
+            import market
+            line = company.notify_new(market.load_watch(), lambda: wait_online(60))
+            if line:
+                print("%s %s" % (now_kst().strftime("[%Y-%m-%d %H:%M:%S]"), line), flush=True)
+        except Exception as exc:
+            print("새 공시 확인 실패: %s" % exc, flush=True)
 
     lock = open(os.path.join(DATA_DIR, "update.lock"), "w")
     try:

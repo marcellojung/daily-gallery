@@ -1,0 +1,14 @@
+/* 투자 탭 종목 상세 '실적·공시' (invest/company.js) */
+#iv-dt .dtb > .in { max-height: calc(92vh - 76px); overflow-y: auto; box-sizing: border-box; } /* 내용이 길어지면 창 안에서 스크롤 */
+#iv-dt .sgd > .sgw { display: block; overflow-x: auto; padding: 0; }
+#iv-dt .co-t { width: 100%; border-collapse: collapse; font: 500 13px "Inter Tight", "Noto Sans KR", sans-serif; }
+#iv-dt .co-t th, #iv-dt .co-t td { text-align: right; padding: 5px 8px; border-bottom: 1px solid var(--v-row, var(--v-ln)); white-space: nowrap; vertical-align: top; }
+#iv-dt .co-t th { font-weight: 500; font-size: 12px; color: var(--v-mute); }
+#iv-dt .co-t td:first-child { text-align: left; color: var(--v-soft); font-weight: 400; padding-left: 0; }
+#iv-dt .co-t td small { display: block; font-size: 11px; } #iv-dt .co-t td small.up { color: var(--v-up); } #iv-dt .co-t td small.dn { color: var(--v-dn); }
+#iv-dt .co-t .est { background: var(--v-deep); color: var(--v-soft); }
+#iv-dt .sgd h4.co-h { margin-top: 14px; }
+#iv-dt .sgd > .co-d { display: block; padding: 0; }
+#iv-dt .co-d a { display: flex; gap: 10px; align-items: baseline; padding: 5px 0; color: var(--v-ink); text-decoration: none; font-size: 13px; border-bottom: 1px solid var(--v-row, var(--v-ln)); }
+#iv-dt .co-d a:hover span { text-decoration: underline; } #iv-dt .co-d time { color: var(--v-mute); font: 500 12px "Inter Tight", sans-serif; flex: none; }
+#iv-dt .co-d span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #iv-dt .co-d small { flex: none; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
