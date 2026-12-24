@@ -73,6 +73,7 @@
       }).join("") + "</optgroup>";
     }).join("") + '</select></label><p class="mv-n" data-mv-cxn="' + side + '"></p>';
   }
+  function aptName(side) { var x = picked(side); return x ? x.name + "(" + KIT.pyeong(x.area) + "평형)" : ""; }
   function pick(side) { return '<div class="mv-pick" data-mv-pick="' + side + '">' + pickInner(side) + "</div>"; }
   function pickNote(side) {
     var x = picked(side); if (!x) return "";
@@ -162,6 +163,7 @@
   }
   function row(l, v, c) { return '<div class="' + (c || "") + '"><span>' + l + "</span><b>" + v + "</b></div>"; }
 
+  function apt(l, name) { return name ? row(l, esc(name), "mv-apt") : ""; }  // 관심단지에서 고른 집만 이름이 있다
   function result() {
     if (!R) return panel("=", "계산 결과", '<div class="empty-s">현재 집과 새집 가격을 넣고 <b>계산</b>을 눌러 주세요.<br>처음이면 <b>예시 불러오기</b>로 볼 수 있어요.</div>');
     if (R.errors.length) return panel("=", "계산 결과", '<div class="re-warn">' + R.errors.map(esc).join("<br>") + "</div>");
@@ -169,8 +171,8 @@
     var h = (stale ? '<div class="re-warn mv-stale">입력이 바뀌었어요. <b>계산</b>을 다시 눌러 주세요.</div>' : "") +
       '<div class="mv-big' + (lack ? " up" : "") + '"><span>' + (lack ? "부족한 돈" : R.short < 0 ? "남는 돈" : "딱 맞아요") + "</span><b>" + eok(Math.abs(R.short)) + "</b>" +
       (R.monthly ? "<small>새 대출 월 상환액 " + R.monthly.toLocaleString("en-US") + "원</small>" : "") + "</div>" +
-      '<div class="mv-t">' + row("매도가", man(num(i.sellPrice))) + row("기존 대출 상환", man(-num(i.oldLoan))) + row("매도 비용", man(R.gainTax - R.sellCost)) + row("양도세" + (R.gain ? "<small>" + (R.gain.missing ? "아직 계산 안 됨" : R.gain.kind === "exempt" ? "비과세" : R.gain.kind === "loss" ? "차익 없음" : "") + "</small>" : ""), man(-R.gainTax)) + row("매도 순수령", man(R.net), "sum") +
-      row("매수가", man(num(i.buyPrice))) + row("취득세", man(R.tax)) + row("매수 중개보수", man(R.buyFee)) + row("부대비용", man(R.buyExtra)) + row("매도 순수령", man(-R.net)) + row("새 대출", man(-num(i.loan))) +
+      '<div class="mv-t">' + apt("매도 아파트", R.apt.sell) + row("매도가", man(num(i.sellPrice))) + row("기존 대출 상환", man(-num(i.oldLoan))) + row("매도 비용", man(R.gainTax - R.sellCost)) + row("양도세" + (R.gain ? "<small>" + (R.gain.missing ? "아직 계산 안 됨" : R.gain.kind === "exempt" ? "비과세" : R.gain.kind === "loss" ? "차익 없음" : "") + "</small>" : ""), man(-R.gainTax)) + row("매도 순수령", man(R.net), "sum") +
+      apt("매수 아파트", R.apt.buy) + row("매수가", man(num(i.buyPrice))) + row("취득세", man(R.tax)) + row("매수 중개보수", man(R.buyFee)) + row("부대비용", man(R.buyExtra)) + row("매도 순수령", man(-R.net)) + row("새 대출", man(-num(i.loan))) +
       row("추가 필요 현금", man(R.need), "sum") + row("보유 현금", man(-num(i.cash))) + row(lack ? "부족액" : "남는 돈", man(Math.abs(R.short)), "sum" + (lack ? " up" : "")) + "</div>" +
       (R.net < 0 ? '<div class="re-warn">집을 팔아도 기존 대출과 비용을 다 갚지 못해요.</div>' : "");
     if (R.gain && R.gain.missing) h += '<div class="re-warn">양도세가 빠져 있어요. 현재 집을 살 때 가격과 산 날을 넣으면 계산해요.</div>';
@@ -258,7 +260,7 @@
     put("tax", t.amount, t.amount ? (t.heavy ? "중과 " : "취득세 ") + p2(t.rate) + "% + 지방교육세 " + p2(t.edu) + "%" + (t.rural ? " + 농특세 " + p2(t.rural) + "%" : "") + (S.homes === "2t" ? " · 기존 집을 기한 안에 팔아야 해요" : "") : "매수가를 넣으면 계산해요");
   }
   function changed() { save(); live(); if (R && !stale) { stale = true; paintResult(); } }
-  function calc() { var i = input(); R = CORE.run(i, C); R.input = i; stale = false; save(); }
+  function calc() { var i = input(); R = CORE.run(i, C); R.input = i; R.apt = { sell: aptName("sell"), buy: aptName("buy") }; stale = false; save(); }
 
   // ---------------------------------------------------------------- 입력 처리
   function mine(e) { return e.target && e.target.closest ? e.target.closest("#iv-mv") : null; }
@@ -301,7 +303,7 @@
   });
   document.addEventListener("change", function (e) {
     var cx = mine(e) && e.target.getAttribute("data-mv-cx");
-    if (cx) { S[cx + "Cx"] = e.target.value; if (e.target.value) fill(cx, "last"); else { save(); live(); } return; }
+    if (cx) { S[cx + "Cx"] = e.target.value; if (e.target.value) fill(cx, "last"); else changed(); return; }
     var t = e.target, k = mine(e) && t.getAttribute("data-mv"); if (!k || (t.type !== "checkbox" && t.tagName !== "SELECT")) return;
     S[k] = t.type === "checkbox" ? t.checked : t.value;
     if (k === "stressArea") S.stress = String(C.dsr.areas[S.stressArea].rate);

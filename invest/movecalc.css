@@ -33,6 +33,7 @@
 #iv .mv-big b { display: block; font: 700 25px/1.35 var(--num), "Noto Sans KR", sans-serif; color: var(--v-ink); } #iv .mv-big.up b { color: var(--up); }
 #iv .mv-t > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 5px 2px; font-size: 13px; border-bottom: 1px solid var(--v-row); }
 #iv .mv-t span { color: var(--soft); } #iv .mv-t b { color: var(--v-ink); font: 500 13.5px var(--num), "Noto Sans KR", sans-serif; white-space: nowrap; }
+#iv .mv-t .mv-apt b { white-space: normal; text-align: right; font-weight: 700; } #iv .mv-t .mv-apt span { white-space: nowrap; }
 #iv .mv-t .sum { border-bottom-color: var(--ln2); } #iv .mv-t .sum span { color: var(--v-ink); font-weight: 700; } #iv .mv-t .sum b { font-weight: 700; } #iv .mv-t .sum.up b { color: var(--up); } #iv .mv-t small { font-weight: 400; color: var(--v-mute); margin-left: 4px; }
 #iv .mv-stale { margin: 0 0 10px; } #iv .mv-use { margin-top: 12px; text-align: right; }
 #iv .mv-scr { overflow-x: auto; } #iv .mv-scr table.q td.mv-l { text-align: left; } #iv .mv-scr table.q td.mv-l small { display: block; margin: 0; white-space: normal; } #iv .mv-scr table.q th:nth-child(2) { text-align: left; } #iv .mv-scr td.mv-neg b { color: var(--up); }
