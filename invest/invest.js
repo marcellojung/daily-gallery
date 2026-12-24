@@ -1015,6 +1015,9 @@
         }).join("");
         return cells ? '<h4 class="eco-g">' + esc(g[0]) + '</h4><div class="mini eco-q">' + cells + "</div>" : "";
       }).join("");
+      if (c.fg) qs = '<h4 class="eco-g">공포·탐욕지수를 이루는 7가지 <small>0 공포 ~ 100 탐욕 · CNN</small></h4><div class="fgs">' + c.fg.map(function (x) {
+        return '<div><span class="n">' + esc(x.n) + "<small>" + esc(x.h) + '</small></span><i class="fgb"><u class="t-' + x.s[0] + '" style="left:' + Math.max(0, Math.min(100, x.v)) + '%"></u></i><b class="num">' + x.v + '</b><span class="es t-' + x.s[0] + '">' + esc(x.s[1]) + "</span></div>";
+      }).join("") + "</div>" + qs;
       var firms = c.no === "10장" && (E.firms || []).length ? '<h4 class="eco-g">실적 (바텀업)</h4><div class="ecos">' + E.firms.map(ecoFirm).join("") + "</div>" : "";
       return panel(c.no, c.title, '<p class="eco-say">' + esc(c.text) + "</p>" + (c.items.length ? '<div class="ecos">' + c.items.map(function (x, i) { return ecoCard(x, "c:" + ci + ":" + i); }).join("") + "</div>" : "") + qs + firms,
         { cls: "c12", ex: (c.links || []).map(function (l) { return '<a href="' + esc(l[1]) + '" target="_blank" rel="noopener">' + esc(l[0]) + " ↗</a>"; }).join(" · ") });

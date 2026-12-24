@@ -1,6 +1,6 @@
 """투자 탭 '경제지표' 화면: 하이엠 『흔들리지 않는 투자를 위한 경제지표 9』(9가지 + 보너스 영업이익)와 『경제지표 알고 갑시다』에서 다루는 지표.
 
-출처(모두 공식, 키 없이 받음): 한국은행 ECOS(해외 통계 포함) · 미국 재무부 · 미국 노동통계국(BLS), 영업이익(추정 포함)만 한투.
+출처(키 없이 받음): 한국은행 ECOS(해외 통계 포함) · 미국 재무부 · 미국 노동통계국(BLS) · 연준 · 뉴욕 연은 · 댈러스 연은(dallasfed.py) · CNN 공포·탐욕지수(feargreed.py), 영업이익(추정 포함)만 한투.
 - ECOS는 공개 'sample' 키로 한 번에 10개씩 받는다. keys.env에 ECOS_API_KEY를 넣으면 한 번에 받는다.
 - 기록: data/market.db 의 econ 표. 처음 한 번 3~4년 치, 그 뒤엔 최근 것만 EVERY마다. 화면용: data/econ-data.js
 - 책의 기준이라고 공개된 것(엔 105, 유가 80달러)만 '책 기준'으로 적고, 나머지 해석은 일반적으로 쓰는 읽는 법이다.
@@ -15,13 +15,16 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 
 import common
+import dallasfed
+import feargreed
 import kis
 import marketdb
 from common import DATA_DIR, now_kst
 
 OUT_JS = os.path.join(DATA_DIR, "econ-data.js")
 EVERY, RETRY = 6 * 3600, 1800
-BLS_EVERY = 12 * 3600       # BLS는 키 없이 하루 25번까지
+# 묶음마다 받는 간격. BLS는 키 없이 하루 25번까지, CNN은 하루 몇 번만
+GROUP_EVERY = {"bls": 12 * 3600, "kis": 24 * 3600, "dal": 12 * 3600, "cnn": 3 * 3600}
 YEARS_M, YEARS_Q, YEARS_A = 4, 5, 12
 NEUTRAL_RATE, TARGET, NATURAL_UNEMP = 2.0, 2.0, 4.2   # 테일러 룰 가정: 실질 중립금리·물가 목표·자연실업률(연준 장기 전망 근처)
 
@@ -243,15 +246,25 @@ def refresh(curl, force=False):
             jobs += [("fed", s, lambda s=s, f=f: {s: f(curl)}) for s, f in (("soma", fetch_soma), ("m2_us", fetch_m2_us), ("empire", fetch_empire))]
         if due("fed") or new(["pce", "pce_core"]):
             jobs.append(("fed", "pce", lambda: fetch_pce(curl)))
+        if due("dal") or new(["wei", "igrea", "tmos", "shale", "house_kr"]):
+            jobs += [("dal", s, lambda s=s: {s: getattr(dallasfed, s)()}) for s in ("wei", "igrea", "tmos", "pce_trim", "shale")]
+            last_hp = (c.execute("SELECT MAX(t) FROM econ WHERE sid='house_kr'").fetchone() or [""])[0] or ""
+            jobs.append(("dal", "house_kr", lambda: {"house_kr": dallasfed.house_kr(last_hp)}))
+        if due("cnn"):
+            jobs.append(("cnn", "공포·탐욕지수", lambda: dict(zip(("fg", "_fg_parts"), feargreed.fetch()))))
         if due("bls"):
             jobs += [("bls", s, lambda s=s: {s: fetch_bls(curl, s)}) for s in BLS]
         if due("kis"):
             jobs += [("kis", n, lambda cd=cd: {"op_" + cd: fetch_profit(cd)}) for cd, n in FIRMS]
 
+        refused = set()  # 거절당하면 하루 쉼
+
         def one(j):
             try:
                 return j, j[2](), None
             except Exception as e:  # noqa: BLE001
+                if isinstance(e, feargreed.Refused):
+                    refused.add(j[0])
                 return j, None, "%s · %s" % (j[1], str(e)[:120])
         bad, got = set(), []
         with ThreadPoolExecutor(max_workers=4) as ex:
@@ -261,11 +274,14 @@ def refresh(curl, force=False):
                     errs.append(err)
                 got += list((res or {}).items())
         for s, rows in got:  # 다 받은 뒤 한꺼번에 (받는 동안 DB를 잠그지 않게)
+            if s == "_fg_parts":
+                marketdb._set_meta(c, "econ_fg_parts", json.dumps(rows, ensure_ascii=False))
+                continue
             if s.startswith("op_") and rows:
                 c.execute("DELETE FROM econ WHERE sid=?", (s,))
             _save(c, s, rows)
         for g in set(j[0] for j in jobs):
-            marketdb._set_meta(c, "econ_next_" + g, time.time() + (RETRY if g in bad else {"bls": BLS_EVERY, "kis": 24 * 3600}.get(g, EVERY)))
+            marketdb._set_meta(c, "econ_next_" + g, time.time() + (24 * 3600 if g in refused else RETRY if g in bad else GROUP_EVERY.get(g, EVERY)))
         if jobs:
             marketdb._set_meta(c, "econ_errors", json.dumps(errs, ensure_ascii=False))
             marketdb._set_meta(c, "econ_at", time.time())
@@ -326,7 +342,8 @@ def build(now=None):
         S = _load(c)
         errs = json.loads(marketdb._meta(c, "econ_errors", "[]") or "[]")
         at = float(marketdb._meta(c, "econ_at", 0) or 0)
-        nxt = min([float(marketdb._meta(c, "econ_next_" + g, 0) or 0) for g in ("ecos", "ust", "bls", "fed")])
+        nxt = min([float(marketdb._meta(c, "econ_next_" + g, 0) or 0) for g in ("ecos", "ust", "bls", "fed", "dal", "cnn")])
+        fgp = json.loads(marketdb._meta(c, "econ_fg_parts", "[]") or "[]")
         n = c.execute("SELECT COUNT(*) FROM econ").fetchone()[0]
     finally:
         c.close()
@@ -489,6 +506,15 @@ def build(now=None):
         tile(it, nm, rr, "%", "'금리 = 성장률 + 물가'로 어림한 적정 금리(실선)와 실제 10년 국채 금리(점선)예요. 실제 금리가 한참 낮으면 돈값이 싼 편, 높으면 비싼 편이에요.", "한국은행 · 미국 재무부 · 미국 노동통계국",
              note="실제 10년 금리 %.2f%%" % b if b is not None else None, back=99,
              state=None if df_ is None else ("mid", "금리와 비슷") if abs(df_) < 1 else ("good", "금리가 싼 편") if df_ < 0 else ("warn", "금리가 비싼 편"), second={"name": "실제 10년 국채 금리", "pts": [x for _t, _a, x in r]})
+    dal = "댈러스 연은"
+    w = g("wei")
+    v, p = pick(w, 0), pick(w, 13)
+    tile(it, "美 주간 경제지수 (WEI)", w, "%", "소매 판매·실업수당·전력 사용량 등 10가지를 묶어 매주 내는 성장률 어림값. 분기마다 나오는 GDP보다 훨씬 빨라요. 한 주 값은 들쭉날쭉해서 흐름으로 봐요.", dal, signed=True, back=13, bname="3개월 전",
+         state=None if v is None or p is None else ("bad", "마이너스 성장") if v < 0 else ("good", "빨라지는 중") if v > p + .3 else ("warn", "느려지는 중") if v < p - .3 else ("mid", "비슷한 속도"))
+    ig = g("igrea")
+    v = pick(ig, 0)
+    tile(it, "세계 실물경기 (해운 운임)", ig, "%", "철광석·석탄·곡물을 나르는 벌크선 운임으로 본 세계 원자재 수요예요. 평소 추세보다 몇 % 높은지로 나와요. 한국처럼 수출로 먹고사는 나라에 중요해요.", dal, dec=0, signed=True, bname="앞 달",
+         state=None if v is None else ("good", "평소보다 활발") if v > 15 else ("warn", "평소보다 부진") if v < -15 else ("mid", "평소 수준"))
     # 4장
     it = chapter("4장", "통화·금융", "연준의 세 가지 무기는 기준금리, 연준 자산(풀면 QE·줄이면 QT), 그리고 점도표처럼 앞으로의 금리를 미리 알려 주는 포워드 가이던스예요. 돈이 풀리면 M2가 늘어 소비와 투자가 살아나지만, 지나치면 물가가 올라요.",
                  links=[["연준 점도표·회의 일정", "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"]])
@@ -506,6 +532,10 @@ def build(now=None):
     tile(it, "실질금리 (美 10년)", r, "%", "물가를 뺀 진짜 금리. 내려가면 이자 없는 금을 들고 있는 부담이 줄어 금 수요가 늘어요.", "미국 재무부", dec=2, back=63, bname="3개월 전", keep=750,
          state=None if ch5 is None else ("mid", "큰 변화 없음") if abs(ch5) < .15 else ("warn", "오르는 중 (금에 불리)") if ch5 > 0 else ("good", "내리는 중 (금에 유리)"))
     tile(it, "금", g("gold"), "달러", "실질금리와 반대로 움직이는 편이에요. 큰 숫자는 지금 값, 그래프는 월평균이에요.", "한국은행(월평균) · 지금 값은 한투", dec=0, back=12, bname="1년 전", live="GC=F")
+    hk = [(t, round((x / dict(g("house_kr"))[p_] - 1) * 100, 1)) for t, x in g("house_kr") for p_ in ["%d%s" % (int(t[:4]) - 1, t[4:])] if p_ in dict(g("house_kr"))]
+    v = pick(hk, 0)
+    tile(it, "韓 실질 집값", hk, "%", "물가 상승분을 뺀 전국 집값이 1년 전보다 얼마나 변했는지. 0보다 낮으면 집값이 물가를 못 따라간 거예요. 나라끼리 비교하려고 만든 자료라 석 달쯤 늦어요.", "댈러스 연은 국제 주택가격 DB", signed=True, bname="앞 분기",
+         state=None if v is None else ("mid", "물가보다 많이 오름") if v > .5 else ("warn", "물가를 못 따라감") if v < -.5 else ("mid", "물가만큼 움직임"))
     # 5장
     it = chapter("5장", "정부 재정", "재정은 정부의 가장 강력한 도구예요. 다만 미국은 빚이 많아 국채를 계속 찍어야 해서, 연준이 기준금리를 내려도 국채 금리는 잘 안 빠져요. 재무부의 분기 국채 발행 계획(QRA)이 그 방향을 미리 보여 줘요.",
                  links=[["재무부 국채 발행 계획 (QRA)", "https://home.treasury.gov/policy-issues/financing-the-government/quarterly-refunding"]])
@@ -541,6 +571,12 @@ def build(now=None):
     for nm, s_, h in (("美 PCE 물가", "pce", "연준이 목표(2%)로 삼는 물가예요. CPI보다 넓은 소비를 담고, 사람들이 싼 물건으로 갈아타는 것도 반영해요."),
                       ("美 근원 PCE", "pce_core", "식품과 에너지를 뺀 PCE. 연준이 금리를 정할 때 가장 눈여겨보는 물가예요.")):
         tile(it, nm, g(s_), "%", h, "미국 상무부 · 댈러스 연은 집계", bname="앞 달", line=2.5, state=zone(pick(g(s_), 0)))
+    tile(it, "美 절사평균 PCE", g("pce_trim"), "%", "품목 가운데 너무 많이 오르거나 내린 것을 빼고 낸 PCE. 한두 품목에 흔들리지 않는 물가의 큰 줄기를 봐요.", dal, bname="앞 달", line=2.5, state=zone(pick(g("pce_trim"), 0)))
+    sh, wt = g("shale"), pick(g("wti"), 0)
+    v = pick(sh, 0)
+    tile(it, "셰일 손익분기 유가", sh, "달러", "미국 셰일 업체가 새 유정을 팔아 남기려면 필요한 WTI 유가(업체 설문 평균). 유가가 이보다 낮으면 새로 파지 않아 공급이 줄고, 유가의 바닥 역할을 하는 편이에요.", dal + " 에너지 설문 (해마다 1분기)", dec=0, bname="작년",
+         note="WTI 월평균 %.0f달러" % wt if wt is not None else None,
+         state=None if v is None or wt is None else ("warn", "유가가 더 낮음 → 공급 줄 수 있음") if wt < v - 2 else ("mid", "유가가 더 높음 → 공급 늘 여지") if wt > v + 2 else ("mid", "유가와 비슷"))
     tile(it, "韓 소비자물가", ck, "%", "1년 전 대비. 한국은행 목표는 2%예요.", kb, bname="앞 달", line=2.5, state=zone(pick(ck, 0)))
     # 8장
     it = chapter("8장", "소프트 지표 (심리)", "경제는 사람이 움직여요. 설문으로 묻는 심리 지표는 숫자로 드러나기 전의 분위기 변화를 먼저 보여 줘요. 특히 기대인플레이션은 중요한 선행지표예요.", quotes=[["공포 지표", ["^VIX"]]],
@@ -549,6 +585,16 @@ def build(now=None):
     be = [(t, round(x - rl[t], 2)) for t, x in g("y10") if t in rl]
     tile(it, "美 기대인플레이션", be, "%", "10년 국채 금리에서 물가연동국채 금리를 뺀 값. 시장이 보는 앞으로 10년 평균 물가예요.", "미국 재무부", dec=2, back=63, bname="3개월 전", keep=750, line=2.5, state=zone(pick(be, 0)))
     tile(it, "韓 기대인플레이션", g("bei_kr"), "%", "소비자에게 물은 앞으로 1년 물가 예상이에요.", kb, bname="앞 달", line=2.5, state=zone(pick(g("bei_kr"), 0)))
+    fg = g("fg")
+    v = pick(fg, 0)
+    tile(it, "공포·탐욕지수 (CNN)", fg, "", "미국 증시의 심리를 0(극단적 공포)~100(극단적 탐욕)으로 나타내요. 남들이 무서워할 때와 들떠 있을 때를 알아보는 데 써요. 극단에 오래 머물기도 해서, 이것만으로 사고팔지는 않아요.", "CNN", dec=0, back=5, bname="1주 전", keep=260, line=50,
+         state=None if v is None else feargreed.word(v))
+    if fg and fgp:
+        chapters[-1]["fg"] = fgp
+    tm = g("tmos")
+    v = pick(tm, 0)
+    tile(it, "美 제조업 심리 (텍사스)", tm, "", "댈러스 연은 설문의 전반적 경기 지수. 뉴욕 설문과 같이 오르내리면 더 믿을 만한 신호로 봐요. 0보다 크면 좋아졌다는 회사가 더 많아요.", dal, signed=True, bname="앞 달",
+         state=None if v is None else ("good", "좋아졌다는 회사가 많음") if v > 0 else ("warn", "나빠졌다는 회사가 많음"))
     em = g("empire")
     v = pick(em, 0)
     tile(it, "美 제조업 심리 (뉴욕)", em, "", "PMI와 비슷한 뉴욕 연은 설문이에요. 0보다 크면 좋아졌다는 회사가 더 많아요. 위로 돌아서면 새 주문이 늘고 재고가 준다는 뜻이에요.", "뉴욕 연은", signed=True, bname="앞 달",
@@ -568,6 +614,9 @@ def build(now=None):
         now_.append(["美 고용", "good" if a3 >= 10 else "mid" if a3 >= 3 else "warn" if a3 >= 0 else "bad", "월평균 %s만 명" % pp(a3, 1)])
     if cu:
         now_.append(["美 물가", zone(cu[-1][1])[0], "%.1f%%" % cu[-1][1]])
+    if fg:
+        x = feargreed.word(fg[-1][1])
+        now_.append(["美 증시 심리", x[0], "%.0f %s" % (fg[-1][1], x[1])])
     up = [n_ for n_, x in (("미국", pu), ("한국", pk)) if x[1] == "인상기"]
     dn = [n_ for n_, x in (("미국", pu), ("한국", pk)) if x[1] == "인하기"]
     say = ("·".join(up) + "이 금리를 올리는 중이에요. 메모의 원칙은 '인상이 진행될 때는 주식 노출을 줄인다'예요. 연금 계좌를 볼 때도 같이 떠올려 보세요." if up else
