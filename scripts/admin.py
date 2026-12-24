@@ -367,6 +367,15 @@ def handle(req):
     if op == "newsstand":
         import newsstand
         return newsstand.ensure_today(force=bool(req.get("force")))
+    if op == "perf":  # 투자 탭 내 성과 — scripts/perf.py
+        import perf
+        return perf.handle(req)
+    if op == "alert":  # 투자 탭 가격 알림 — scripts/pricealert.py
+        import pricealert
+        return pricealert.handle(req)
+    if op == "company":  # 투자 탭 종목 상세 실적·공시 — scripts/company.py
+        import company
+        return company.handle(req)
     if op == "run":
         r = run(req.get("what"))
         r["status"] = status()

@@ -14,11 +14,13 @@
 import argparse
 import fcntl
 import os
+import subprocess
 import sys
+import time
 from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import DATA_DIR, KST, ensure_dirs, load_json, now_kst, save_json, settings, update_slots  # noqa: E402
+from common import DATA_DIR, KST, ensure_dirs, load_json, mac_notify, now_kst, save_json, settings, update_slots  # noqa: E402
 
 LAST_PATH = os.path.join(DATA_DIR, "last_update.json")
 RUNNING_PATH = os.path.join(DATA_DIR, "running.json")
@@ -64,7 +66,7 @@ def pending_due(now):
     return pt.get("slot") != latest_slot(now).isoformat() or pt.get("count", 0) < PENDING_TRIES
 
 
-def run_pending(now):
+def run_pending(now, source="manual"):
     """새 영상 확인 없이 대기 중인 요약만 이어서 처리한다."""
     import build
     import summarize_local
@@ -77,8 +79,75 @@ def run_pending(now):
                claude_code=summ["claude"], pending_at=now.isoformat(timespec="seconds"), pending_try={"slot": slot, "count": miss})
     save_json(LAST_PATH, rec)
     build.main()
+    if source == "schedule":
+        notify(problems(summ["failed"], []))
     print("이어서 요약 완료 · 요약 %d개%s" % (summ["done"], " · 대기 %d개" % summ["pending"] if summ["pending"] else ""), flush=True)
     return 0
+
+
+NET_HOSTS = ("https://www.youtube.com/generate_204", "https://rss.blog.naver.com/")
+NET_WAIT_SEC = 180
+
+
+def wait_online(limit=NET_WAIT_SEC):
+    """맥이 막 깨어나 와이파이가 아직 안 붙었으면 기다린다. 인터넷이 되면 True.
+
+    한 곳이라도 응답하면(오류 응답이라도) 인터넷은 되는 것으로 본다.
+    """
+    until, told = time.time() + limit, False
+    while True:
+        for url in NET_HOSTS:
+            r = subprocess.run(["curl", "-s", "-o", "/dev/null", "--max-time", "8", url], capture_output=True)
+            if r.returncode == 0:
+                return True
+        if time.time() >= until:
+            return False
+        if not told:
+            print("인터넷 연결을 기다리는 중…", flush=True)
+            told = True
+        time.sleep(10)
+
+
+def keep_awake():
+    """이 스크립트가 도는 동안 맥이 저절로 잠들지 않게 한다. 끝나면 caffeinate도 같이 끝난다(뚜껑을 닫으면 그래도 잠듦)."""
+    try:
+        subprocess.Popen(["/usr/bin/caffeinate", "-i", "-s", "-w", str(os.getpid())],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass
+
+
+NOTIFY_PATH = os.path.join(DATA_DIR, "notify_state.json")
+NOTIFY_CHANNEL_FAILS = 3  # 한 채널이 연달아 이만큼 실패하면 알림
+
+
+def problems(failed, channels):
+    """맥 알림으로 알릴 문제들 [(종류, 문장)]. 저절로 풀리는 한두 번짜리 실패는 알리지 않는다."""
+    out = []
+    errs = " ".join(str(f.get("error", "")) for f in failed).lower()
+    if "network policy" in errs:
+        out.append(("policy", "지금 네트워크에서는 Claude 요약이 막혀 있어요. 다른 네트워크에서 자동으로 이어서 해요."))
+    elif "authenticat" in errs or "/login" in errs:
+        out.append(("login", "Claude 로그인이 풀려 요약을 못 했어요. 터미널에서 claude를 실행해 다시 로그인해 주세요."))
+    elif len(failed) >= 3:
+        out.append(("summary", "요약이 연달아 실패했어요: %s" % str(failed[-1].get("error", ""))[:80]))
+    bad = [c.get("name", "") for c in channels if not c.get("ok") and (c.get("fails") or 0) >= NOTIFY_CHANNEL_FAILS]
+    if bad:
+        out.append(("channels", "계속 수집하지 못하는 채널이 있어요: " + ", ".join(bad[:5])))
+    return out
+
+
+def notify(items):
+    """맥 알림. 같은 종류는 하루에 한 번만."""
+    today = now_kst().strftime("%Y-%m-%d")
+    sent = load_json(NOTIFY_PATH, {}) or {}
+    for key, text in items:
+        if sent.get(key) == today:
+            continue
+        if mac_notify(text):
+            sent[key] = today
+            print("알림: " + text, flush=True)
+    save_json(NOTIFY_PATH, sent)
 
 
 def mark_running(source, target="youtube"):
@@ -111,8 +180,11 @@ UPGRADE_TRIES = 2    # '자막이 정말 없음'으로 확인되면 몇 번까�
 TRIED_PATH = os.path.join(DATA_DIR, "transcript_tried.json")
 
 
-def description_videos(days=None):
-    """설명 기반으로 요약된 유튜브 영상 [(meta, path)] — 최신 것부터. days를 주면 그 기간 안만."""
+def description_videos(days=None, blog=False):
+    """설명 기반으로 요약된 유튜브 영상 [(meta, path)] — 최신 것부터. days를 주면 그 기간 안만.
+
+    blog=True면 본문을 못 받아 RSS 요약문으로만 요약한 블로그 글.
+    """
     import glob
     import build
     from common import SUMMARY_DIR
@@ -121,12 +193,12 @@ def description_videos(days=None):
     for path in sorted(glob.glob(os.path.join(SUMMARY_DIR, "*", "*.md")), reverse=True):
         with open(path, encoding="utf-8", errors="ignore") as f:
             meta, _ = build.split_frontmatter(f.read())
-        if meta.get("source") != "description":
+        if meta.get("source") not in (("rss", "description") if blog else ("description",)):
             continue
         if cutoff and (meta.get("published") or "") < cutoff:
             continue
         meta.setdefault("id", os.path.basename(path)[:-3])
-        if meta.get("kind") == "blog" or meta["id"].startswith("nb-"):  # 블로그 글엔 자막이 없음
+        if (meta.get("kind") == "blog" or meta["id"].startswith("nb-")) != blog:  # 블로그 글엔 자막이 없음
             continue
         out.append((meta, path))
     return out
@@ -187,6 +259,43 @@ def queue_transcript_upgrades(fetch_youtube, force=False):
     return res
 
 
+def queue_blog_bodies():
+    """본문을 못 받아 RSS 요약문으로만 요약한 최근 블로그 글의 본문을 다시 받아, 받은 것은 다시 요약하도록 queue에 넣는다.
+
+    기간·개수는 자막 다시 받기와 같은 설정을 쓴다. 본문이 정말 없는 글(사진만 있는 글 등)은 UPGRADE_TRIES번까지만.
+    """
+    import fetch_blogs
+    from common import QUEUE_DIR
+    cfg, tried, added = settings(), load_json(TRIED_PATH, {}) or {}, 0
+    for meta, _ in description_videos(cfg["transcript_upgrade_days"], blog=True):
+        pid = meta["id"]
+        path = os.path.join(QUEUE_DIR, pid + ".json")
+        if added >= cfg["transcript_upgrade_max"]:
+            break
+        if os.path.exists(path) or tried.get(pid, 0) >= UPGRADE_TRIES or pid.count("-") < 2:
+            continue
+        blog_id, log_no = pid[len("nb-"):].rsplit("-", 1)
+        try:
+            body = fetch_blogs.fetch_body({"blog_id": blog_id}, log_no)
+        except Exception as exc:  # 네트워크 문제는 시도로 세지 않는다
+            print("본문 다시 받기 실패 %s: %s" % (pid, exc), flush=True)
+            continue
+        if not body:
+            tried[pid] = tried.get(pid, 0) + 1
+            continue
+        tried.pop(pid, None)
+        save_json(path, {
+            "id": pid, "kind": "blog", "channel": meta.get("channel", ""), "blog_id": blog_id,
+            "title": meta.get("title", ""), "url": meta.get("url", ""), "published": meta.get("published", ""),
+            "description": "", "body": body, "transcript": body,
+            "queued_at": now_kst().isoformat(), "upgrade": True,
+        })
+        added += 1
+        print("본문 다시 받음: %s (%d자)" % (meta.get("title", pid), len(body)), flush=True)
+    save_json(TRIED_PATH, tried)
+    return added
+
+
 def run_subs(args):
     """'자막 다시 받기': 설명 기반 요약 전부 자막을 다시 받아 보고, 받은 것은 자막 기준으로 다시 요약한다."""
     import fetch_youtube
@@ -229,6 +338,23 @@ def main():
     args = ap.parse_args()
     ensure_dirs()
 
+    if args.source == "schedule":
+        try:  # 가격 알림: 앱이 꺼져 있어도 30분마다. 수집이 오래 걸려도 밀리지 않게 맨 먼저
+            import market
+            line = market.alert_check(lambda: wait_online(60))
+            if line:
+                print("%s %s" % (now_kst().strftime("[%Y-%m-%d %H:%M:%S]"), line), flush=True)
+        except Exception as exc:
+            print("가격 알림 확인 실패: %s" % exc, flush=True)
+        try:  # 관심종목 새 공시
+            import company
+            import market
+            line = company.notify_new(market.load_watch(), lambda: wait_online(60))
+            if line:
+                print("%s %s" % (now_kst().strftime("[%Y-%m-%d %H:%M:%S]"), line), flush=True)
+        except Exception as exc:
+            print("새 공시 확인 실패: %s" % exc, flush=True)
+
     lock = open(os.path.join(DATA_DIR, "update.lock"), "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -237,6 +363,15 @@ def main():
         return 0
 
     now = now_kst()
+    try:  # 봤어요·좋아요·아이디어·플래너·투자 기록은 gallery.db에만 있으므로 하루 한 번 복사해 둔다
+        import db
+        saved = db.backup()
+        if saved:
+            print("DB 백업: %s" % saved, flush=True)
+    except Exception as exc:
+        print("DB 백업 실패: %s" % exc, flush=True)
+        if args.source == "schedule":
+            notify([("backup", "DB 백업에 실패했어요: %s" % str(exc)[:80])])
     auto_retry = False
     if args.source == "schedule" and settings().get("newsstand_auto", True):
         try:  # 뉴스 스탠드: 발행 시각이 지났는데 오늘 호가 없으면 만든다 (launchd가 30분마다 깨움)
@@ -265,8 +400,14 @@ def main():
             build.main()
             print("완료 · 페이지와 데이터 표를 다시 만들었어요", flush=True)
             return 0
+        keep_awake()
+        if not wait_online() and args.source == "schedule":
+            # 기록을 남기지 않아 재시도 횟수를 쓰지 않고, 30분 뒤 launchd가 깨울 때 처음부터 다시 한다
+            print("인터넷에 연결되지 않아 이번에는 건너뛰어요. 30분 뒤 다시 해요.", flush=True)
+            return 0
+        now = now_kst()
         if args.target == "summarize":
-            return run_pending(now)
+            return run_pending(now, args.source)
         if args.target == "subs":
             return run_subs(args)
         return run(args, now)
@@ -302,6 +443,11 @@ def run(args, now):
     status_now = load_json(os.path.join(DATA_DIR, "fetch_status.json"), {}) or {}
     fetch = dict(fetch, channels=status_now.get("channels", fetch.get("channels", [])))
     upgrades = queue_transcript_upgrades(fetch_youtube)["added"] if cfg["transcript_upgrade"] and cfg["collect_youtube"] else 0
+    if cfg["transcript_upgrade"] and cfg["collect_blogs"]:
+        try:
+            queue_blog_bodies()
+        except Exception as exc:
+            print("블로그 본문 다시 받기 실패: %s" % exc, flush=True)
     print("요약 중…", flush=True)
     summ = summarize_local.run()
     build.main()
@@ -343,6 +489,8 @@ def run(args, now):
         record["auto_retry"] = prev.get("auto_retry")
     save_json(LAST_PATH, record)
     build.main()  # 상태 반영
+    if args.source == "schedule":
+        notify(problems(summ["failed"], fetch.get("channels", [])))
 
     msg = "%s · 새 영상·글 %d개 · 요약 %d개" % ("다시 수집 완료" if retry else "완료", record["new_videos"], record["summarized"])
     if upgrades:

@@ -29,6 +29,8 @@ struct GalleryWebView: NSViewRepresentable {
     func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.userContentController.add(context.coordinator, name: "gallery")
+        // 페이지가 알 수 있게: 이 앱은 파일 고르기 창을 열 수 있음 (내 성과의 엑셀 올리기)
+        config.userContentController.addUserScript(WKUserScript(source: "window.GALLERY_APP = {files: true};", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = context.coordinator
         web.uiDelegate = context.coordinator
@@ -197,6 +199,16 @@ struct GalleryWebView: NSViewRepresentable {
                 return
             }
             decisionHandler(.allow)
+        }
+
+        // <input type="file">: 파일 고르기 창
+        func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo,
+                     completionHandler: @escaping ([URL]?) -> Void) {
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = true
+            panel.canChooseDirectories = false
+            panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+            panel.begin { result in completionHandler(result == .OK ? panel.urls : nil) }
         }
 
         // target="_blank" 링크(유튜브, 새 창 열기)는 기본 브라우저로

@@ -18,7 +18,7 @@ from kis import CURL
 
 UA = "DailyGallery/1.0 (personal desktop app)"
 BASE = "https://www.dallasfed.org/"
-KEEP_M = 60
+SINCE = "1999"  # 이때부터 (1년 전 대비를 2000년부터 그릴 수 있게)
 
 
 def get(url, timeout=40):
@@ -78,7 +78,7 @@ def _xday(v):
 
 
 def _need(rows, n):
-    rows = [(t, round(v, 2)) for t, v in rows if v is not None]
+    rows = [(t, round(v, 2)) for t, v in rows if v is not None and t >= SINCE]
     if len(rows) < n:
         raise RuntimeError("댈러스 연은 파일 모양이 바뀜")
     return rows
@@ -91,12 +91,12 @@ def wei():
         d = "%s-%s-%s" % (m.group(3), m.group(1), m.group(2)) if m else str(_xday(r.get("A")) or "")
         if d:
             out.append((d, _f(r.get("B"))))
-    return _need(out, 50)[-160:]
+    return _need(out, 50)
 
 
 def igrea():
     rows = _load("-/media/Documents/research/igrea/igrea.xlsx", "Kilian Index")
-    return _need([(_xday(r.get("A")).strftime("%Y%m"), _f(r.get("B"))) for r in rows if _xday(r.get("A"))], 50)[-KEEP_M:]
+    return _need([(_xday(r.get("A")).strftime("%Y%m"), _f(r.get("B"))) for r in rows if _xday(r.get("A"))], 50)
 
 
 def tmos():
@@ -109,12 +109,12 @@ def tmos():
         except ValueError:
             continue
         out.append((t, _f(r.get(k))))
-    return _need(out, 50)[-KEEP_M:]
+    return _need(out, 50)
 
 
 def pce_trim():
     rows = _load("~/media/documents/research/pce/pcehist", "Web - Historical")
-    return _need([(_xday(r.get("A")).strftime("%Y%m"), _f(r.get("D"))) for r in rows if _xday(r.get("A"))], 50)[-KEEP_M:]
+    return _need([(_xday(r.get("A")).strftime("%Y%m"), _f(r.get("D"))) for r in rows if _xday(r.get("A"))], 50)
 
 
 def shale():
@@ -137,7 +137,7 @@ def house_kr(last="", today=None):
         if code == 200 and body[:2] == b"PK":
             rows = _sheet(body, "RHPI")
             c = next((c for r in rows[:3] for c, v in r.items() if "Korea" in v), None)
-            return _need([(r["A"].replace(":", ""), _f(r.get(c))) for r in rows if re.match(r"\d{4}:Q\d$", r.get("A") or "")], 20)[-44:]
+            return _need([(r["A"].replace(":", ""), _f(r.get(c))) for r in rows if re.match(r"\d{4}:Q\d$", r.get("A") or "")], 20)
     raise RuntimeError("국제 주택가격 파일을 찾지 못함")
 
 
