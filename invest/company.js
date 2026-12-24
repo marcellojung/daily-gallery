@@ -41,7 +41,7 @@
     var disc = !c.key ? '<p class="al-n">최근 공시와 새 공시 알림을 보려면 <b>OpenDART 무료 인증키</b>가 필요해요. ' + link("https://opendart.fss.or.kr", "인증키 신청") + " → <code>keys.env</code>에 <code>OPENDART_API_KEY=받은키</code> 한 줄을 넣어 주세요.</p>"
       : (c.disc || []).length ? '<div class="co-d">' + c.disc.map(function (x) {
         return '<a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=' + esc(x.no) + '" target="_blank" rel="noopener"><time>' + esc(x.d.slice(2, 4) + "." + x.d.slice(4, 6) + "." + x.d.slice(6, 8)) + "</time><span>" + esc(x.t) + "</span><small>" + esc(x.who) + "</small></a>";
-      }).join("") + '</div><p class="al-n">최근 1년 · 임원·주요주주 지분 보고는 뺐어요</p>'
+      }).join("") + '</div><p class="al-n">최근 1년 · 임원·주요주주 지분 보고와 계열사 내부거래는 뺐어요</p>'
         : err ? "" : '<p class="al-n">최근 1년 안에 보여 줄 공시가 없어요.</p>';
     return "<h4>실적 <small>연간 · 억원·조원</small></h4>" + (c.fin ? table(c.fin) : '<p class="al-n">' + (err ? "실적을 받지 못했어요." : c.key ? "실적 자료가 없어요 (ETF이거나 상장한 지 얼마 안 된 종목)." : "한투에 실적 추정이 없는 종목이에요. OpenDART 인증키를 넣으면 사업보고서로 보여 줘요.") + "</p>") +
       '<h4 class="co-h">최근 공시</h4>' + disc + err + links(sym);

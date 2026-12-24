@@ -1,7 +1,7 @@
 """투자 탭 종목 상세 '실적·공시' (국내 상장 회사)와 새 공시 알림
 
 - 실적: 한투 '종목추정실적' — 최근 3년 실적 + 증권사 추정 2년. 거기에 없는 종목은 OpenDART 사업보고서(3년)로 계산.
-- 공시: OpenDART 최근 1년. 임원·주요주주의 지분 보고는 너무 잦아 뺀다.
+- 공시: OpenDART 최근 1년. 임원·주요주주의 지분 보고와 계열사 내부거래는 너무 잦아 뺀다.
 - 키: keys.env 의 OPENDART_API_KEY (무료, https://opendart.fss.or.kr). 없어도 한투 실적은 보인다.
 - 새 공시 알림: 예약 실행(update.py)이 평일 7~20시에 30분마다 확인. 처음 보는 종목은 지금까지의 공시를 '본 것'으로만 적어 둔다.
 - 저장: data/company-cache.json (다시 받을 수 있는 자료), 알린 공시는 gallery.db 의 alert_sig (code='dart')
@@ -30,7 +30,8 @@ CACHE = os.path.join(DATA_DIR, "company-cache.json")
 CURL = "/usr/bin/curl" if os.path.exists("/usr/bin/curl") else "curl"
 FIN_TTL, DISC_TTL, CORP_TTL = 86400, 1800, 7 * 86400
 SHOW = 8
-SKIP = re.compile(r"임원|최대주주등소유주식|증권발행실적|일괄신고|투자설명서")  # 지분 보고와 증권사가 날마다 내는 발행 서류
+# 지분 보고, 증권사가 날마다 내는 발행 서류, 계열사끼리의 정기 거래(특수관계인…, 동일인등출자계열회사…)
+SKIP = re.compile(r"임원|최대주주등소유주식|증권발행실적|일괄신고|투자설명서|^(\[[^\]]*\])*\s*(특수관계인|동일인등출자계열회사)")
 _KR = re.compile(r"^\d{5}[0-9A-Z]\.(KS|KQ)$").match
 # 재무제표 계정: (표준 계정 ID들, 이름들, 들어 있는 표)
 ACCOUNTS = {
@@ -50,7 +51,8 @@ class DartError(RuntimeError):
 
 def dart_key():
     import realestate
-    return os.environ.get("OPENDART_API_KEY") or realestate.keys().get("OPENDART_API_KEY") or ""
+    k = realestate.keys()
+    return os.environ.get("OPENDART_API_KEY") or k.get("OPENDART_API_KEY") or k.get("OPENDART_KEY") or ""  # 짧은 이름으로 적어도 읽음
 
 
 # ---------------------------------------------------------------- OpenDART
