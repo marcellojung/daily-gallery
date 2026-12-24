@@ -11,6 +11,7 @@
   python3 scripts/db.py export                  data/watched.js 다시 만들기
   python3 scripts/db.py stats                   날짜별 누적 현황 출력
   python3 scripts/db.py csv [파일]               영상 표를 CSV로 내보내기 (기본: data/videos.csv)
+  python3 scripts/db.py backup                  지금 백업 (data/backups/gallery-날짜.db, 최근 14개. 자동 실행 때 하루 한 번 알아서 함)
   python3 scripts/db.py note < JSON             내 아이디어 추가·수정·삭제 (앱의 '+ 아이디어'가 이걸 부른다)
        {"op":"add","text":"...","source_type":"video|infographic|free","source_id":"...","source_title":"...","quote":"..."}
        {"op":"update","id":3,"text":"...","status":"open|done"}   {"op":"delete","id":3}
@@ -27,6 +28,7 @@
 data/notes.js(페이지용)를 다시 쓴다.
 """
 import csv
+import glob
 import json
 import re
 import os
@@ -34,7 +36,7 @@ import sqlite3
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import DATA_DIR, ROOT, ensure_dirs, now_kst  # noqa: E402
+from common import DATA_DIR, ROOT, ensure_dirs, now_kst, settings  # noqa: E402
 
 # 콘텐츠 ID: 유튜브 영상ID(11자) 또는 블로그 글 'nb-<블로그아이디>-<글번호>'
 CONTENT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,80}$")
@@ -132,6 +134,43 @@ def connect():
         con.execute("ALTER TABLE videos ADD COLUMN liked_at TEXT")
     con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', ?)", (SCHEMA_VERSION,))
     return con
+
+
+BACKUP_KEEP = 14
+
+
+def backup(force=False):
+    """gallery.db를 하루 한 번 복사해 최근 BACKUP_KEEP개를 남긴다. 만든 파일 경로(이미 있거나 DB가 없으면 "").
+
+    기본 위치는 data/backups. settings.json에 "backup_dir"(예: 외장 디스크 폴더)를 적으면 그곳에 만든다.
+    열려 있는 DB도 안전하게 복사하도록 sqlite 백업 기능을 쓰고, 복사본이 멀쩡한지 확인한 뒤에만 옛것을 지운다.
+    """
+    if not os.path.exists(DB_PATH):
+        return ""
+    folder = os.path.expanduser(str(settings().get("backup_dir") or "").strip()) or os.path.join(DATA_DIR, "backups")
+    path = os.path.join(folder, "gallery-%s.db" % now_kst().strftime("%Y-%m-%d"))
+    if os.path.exists(path) and not force:
+        return ""
+    os.makedirs(folder, exist_ok=True)
+    tmp = path + ".tmp"
+    if os.path.exists(tmp):
+        os.remove(tmp)
+    os.close(os.open(tmp, os.O_CREAT | os.O_WRONLY, 0o600))  # 투자 기록이 들어 있어 나만 읽게
+    src = sqlite3.connect(DB_PATH, timeout=15)
+    dst = sqlite3.connect(tmp)
+    try:
+        src.backup(dst)
+        ok = dst.execute("PRAGMA quick_check").fetchone()[0]
+    finally:
+        dst.close()
+        src.close()
+    if ok != "ok":
+        os.remove(tmp)
+        raise RuntimeError("DB가 손상된 것 같아요: %s" % " ".join(str(ok).split())[:120])
+    os.replace(tmp, path)
+    for old in sorted(glob.glob(os.path.join(folder, "gallery-????-??-??.db")))[:-BACKUP_KEEP]:
+        os.remove(old)
+    return path
 
 
 def _now():
@@ -347,6 +386,9 @@ def main(argv):
         print(__doc__)
         return 0
     cmd = argv[0]
+    if cmd == "backup":
+        print("백업: " + (backup(force=True) or "DB가 아직 없어요"))
+        return 0
     con = connect()
     try:
         if cmd == "watch":

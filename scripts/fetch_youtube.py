@@ -48,14 +48,30 @@ def log(msg):
         pass
 
 
+CURL_RETRY_WAITS = (3, 10)  # 실패하면 이만큼 쉬고 다시 (모두 3번 시도)
+
+
 def curl(url, timeout=25):
-    """macOS 기본 curl 사용(파이썬 인증서 문제 회피)."""
-    r = subprocess.run(["curl", "-sSL", "--max-time", str(timeout), "-A", UA,
-                        "-H", "Accept-Language: ko-KR,ko;q=0.9", url],
-                       capture_output=True)
-    if r.returncode != 0:
-        raise RuntimeError("curl 실패(%s): %s" % (r.returncode, r.stderr.decode("utf-8", "ignore").strip()[:200]))
-    return r.stdout.decode("utf-8", "ignore")
+    """macOS 기본 curl 사용(파이썬 인증서 문제 회피). HTTP 오류 페이지는 내용으로 쓰지 않고 실패로 본다.
+
+    유튜브 RSS는 멀쩡한 채널에도 가끔 404·500 오류 페이지를 주므로 404도 잠깐 쉬었다 다시 받아 본다.
+    429(요청 제한)와 401·403(거절)은 바로 다시 물어도 소용없어 그대로 실패로 둔다.
+    """
+    for i in range(len(CURL_RETRY_WAITS) + 1):
+        r = subprocess.run(["curl", "-sSL", "--max-time", str(timeout), "-A", UA,
+                            "-H", "Accept-Language: ko-KR,ko;q=0.9", "-w", "\n%{http_code}", url],
+                           capture_output=True)
+        code = ""
+        if r.returncode != 0:
+            err = "curl 실패(%s): %s" % (r.returncode, r.stderr.decode("utf-8", "ignore").strip()[:200])
+        else:
+            body, _, code = r.stdout.decode("utf-8", "ignore").rpartition("\n")
+            if code.startswith("2"):
+                return body
+            err = "HTTP %s" % code
+        if code in ("401", "403", "429") or i == len(CURL_RETRY_WAITS):
+            raise RuntimeError(err)
+        time.sleep(CURL_RETRY_WAITS[i])
 
 
 def resolve_channel_id(url):
