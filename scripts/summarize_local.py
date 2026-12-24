@@ -12,9 +12,9 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import QUEUE_DIR, SUMMARY_DIR, load_json, now_kst, summary_exists  # noqa: E402
+from common import QUEUE_DIR, SUMMARY_DIR, load_json, now_kst, settings, summary_exists  # noqa: E402
 
-MAX_PER_RUN = 12
+STOP_AFTER_FAILS = 3  # 연달아 이만큼 실패하면 멈춤 (Claude 사용량 한도·로그인 풀림). 남은 것은 다음에
 TIMEOUT = 360
 
 INSTRUCTION = """표준입력으로 유튜브 영상 정보(JSON)가 주어진다. 투자 아이디어 노트에 넣을 한국어 요약을 아래 마크다운 형식 그대로, 다른 말 없이 출력하라.
@@ -139,25 +139,33 @@ def summarize_one(claude, item):
     return path
 
 
-def run():
-    """반환: dict(claude=bool, done=n, failed=[...], pending=n)"""
-    claude = find_claude()
+def pending_items():
+    """요약할 것, 최근에 올라온 것부터"""
     items = []
-    for p in sorted(glob.glob(os.path.join(QUEUE_DIR, "*.json"))):
+    for p in glob.glob(os.path.join(QUEUE_DIR, "*.json")):
         it = load_json(p, {})
         if it.get("id") and (it.get("upgrade") or not summary_exists(it["id"])):
             items.append(it)
+    return sorted(items, key=lambda it: str(it.get("published") or ""), reverse=True)
+
+
+def run():
+    """반환: dict(claude=bool, done=n, failed=[...], pending=n)"""
+    claude = find_claude()
+    items = pending_items()
     result = {"claude": bool(claude), "done": 0, "failed": [], "pending": len(items)}
     if not items:
         return result
     if not claude:
         log("Claude Code(claude)가 없어 요약을 건너뛰어요. 대기 %d개는 Claude 예약 작업이 처리해요." % len(items))
         return result
-    for it in items[:MAX_PER_RUN]:
+    row = 0
+    for it in items[:settings()["summary_max"]]:
         try:
             log("요약 중: [%s] %s" % (it.get("channel"), it.get("title")))
             summarize_one(claude, it)
             result["done"] += 1
+            row = 0
             try:
                 os.remove(os.path.join(QUEUE_DIR, it["id"] + ".json"))
             except OSError:
@@ -165,6 +173,10 @@ def run():
         except Exception as exc:
             result["failed"].append({"id": it["id"], "title": it.get("title", ""), "error": str(exc)[:300]})
             log("요약 실패: %s — %s" % (it.get("title"), exc))
+            row += 1
+            if row >= STOP_AFTER_FAILS:
+                log("연달아 %d개 실패해서 멈춰요. 남은 것은 다음 확인 때 이어서 해요." % row)
+                break
     result["pending"] = len(items) - result["done"]
     return result
 

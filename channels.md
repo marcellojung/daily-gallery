@@ -17,3 +17,6 @@
 - 슈카월드 | https://www.youtube.com/@syukaworld | UCsJ6RuBiTVWRX156FVbeaGg
 - 조코딩 | https://www.youtube.com/@jocoding | UCQNE2JmbasNYbjGAcuBiRRg
 - 언더스탠딩 | https://www.youtube.com/@understanding. | UCIUni4ScRp4mqPXsxy62L5w
+- 유나으리 | https://www.youtube.com/@유나으리
+- 이상우 | https://www.youtube.com/@invaid.advisory
+- 차기사 | https://www.youtube.com/@chagisa

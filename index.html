@@ -228,7 +228,7 @@
   .warn { background: var(--warn-soft); color: var(--warn); padding: 8px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 14px; }
 </style>
 <link rel="stylesheet" href="leave/leave.css?v=th1">
-<link rel="stylesheet" href="invest/invest.css?v=fut1">
+<link rel="stylesheet" href="invest/invest.css?v=eco6">
 <link rel="stylesheet" href="admin/admin.css?v=th1">
 <link rel="stylesheet" href="newsstand/newsstand.css?v=5">
 </head>
@@ -259,8 +259,8 @@
 <script src="data/leave-data.js"></script>
 <script src="leave/leave.js"></script>
 <script src="data/market-data.js"></script>
-<script src="invest/invest.js?v=fut3"></script>
-<script src="admin/admin.js?v=th1"></script>
+<script src="invest/invest.js?v=eco6"></script>
+<script src="admin/admin.js?v=bar1"></script>
 <script src="data/newsstand-index.js" onerror="this.remove()"></script>
 <script src="newsstand/newsstand.js?v=4"></script>
 <script>
@@ -516,11 +516,12 @@
     return '<div class="upd" id="upd" data-tab="' + tab + '"><button class="upd-btn' + cls + '" data-update="' + cfg.target + '"' + (runState.busy ? " disabled" : "") +
       '><span class="ico">↻</span><span class="spin"></span><span>' + esc(cfg.label) + '</span></button><span class="upd-msg">' + esc(runMsg(cfg)) + "</span></div>";
   }
-  function retryButton() {
+  // label을 주면 '대기분 지금 요약' 버튼 (같은 retry 작업: 실패한 채널 다시 수집 + 남은 요약 처리)
+  function retryButton(label) {
     if (!native) return "";
     var cls = runState.busy ? (runState.target === "retry" ? " running" : " running other") : "";
-    return '<button class="upd-btn retry-btn' + cls + '" data-update="retry"' + (runState.busy ? " disabled" : "") +
-      '><span class="ico">↻</span><span class="spin"></span><span>' + (runState.busy && runState.target === "retry" ? "다시 수집 중…" : "실패한 것 다시 수집") + "</span></button>";
+    return '<button class="upd-btn retry-btn' + cls + '" data-update="retry" data-label="' + esc(label || "") + '"' + (runState.busy ? " disabled" : "") +
+      '><span class="ico">↻</span><span class="spin"></span><span>' + (runState.busy && runState.target === "retry" ? (label ? "요약 중…" : "다시 수집 중…") : esc(label || "실패한 것 다시 수집")) + "</span></button>";
   }
   // '자막 다시 받기': 설명 기반 요약의 자막을 다시 받아 자막 기준으로 다시 요약 (앱에서만)
   function subsButton() {
@@ -541,7 +542,7 @@
   function paintUpdate() {
     var el = document.getElementById("upd");
     if (el) el.outerHTML = updateBar(el.getAttribute("data-tab"));
-    document.querySelectorAll(".retry-btn").forEach(function (b) { b.outerHTML = retryButton(); });
+    document.querySelectorAll(".retry-btn").forEach(function (b) { b.outerHTML = retryButton(b.getAttribute("data-label")); });
     document.querySelectorAll(".subs-btn").forEach(function (b) { b.outerHTML = subsButton(); });
   }
   window.onUpdateState = function (s) { if (s) runState = s; paintUpdate(); };
@@ -671,6 +672,8 @@
     var s = G.fetch_status;
     var L = G.last_update;
     if (L && L.pending && L.claude_code === false) warn += '<div class="warn">요약 대기 ' + L.pending + '개: 맥에 Claude Code가 없어 앱에서 바로 요약하지 못했어요. 터미널에서 Claude Code를 설치하고 <code>claude</code>로 한 번 로그인하면 \'지금 업데이트\'로 바로 요약돼요.</div>';
+    var pendN = G.videos.filter(function (v) { return v.status === "pending"; }).length;
+    if (pendN && !(L && L.claude_code === false)) warn += '<div class="warn"><div class="fail-head"><span>요약 대기 ' + pendN + "개 — " + (L && L.failed && L.failed.length ? "요약이 실패해 남았어요." : "새 글이 한꺼번에 많아 남았어요. 자동 수집이 켜져 있으면 30분 안에 이어서 요약해요.") + "</span>" + retryButton("대기분 지금 요약") + "</div></div>";
     var badCh = (s && s.channels || []).filter(function (c) { return !c.ok; });
     var badSum = (L && L.failed) || [];
     if (badCh.length || badSum.length) {

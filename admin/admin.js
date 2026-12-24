@@ -142,6 +142,7 @@
       ["CFTC 주간", (m.cot_rows || 0).toLocaleString() + "건 · " + (m.cot_prods || 0) + "개 상품 <small>(" + ymd(m.cot_first) + " ~ " + ymd(m.cot_last) + ")</small>"],
       ["마지막으로 받음", when(m.cot_at) + (m.cot_error ? '<br><span class="ad-bad">' + esc(m.cot_error) + "</span>" : "")],
       ["뉴스 보관", (m.news_rows || 0).toLocaleString() + "건" + (m.news_rows ? " <small>(" + ymd(m.news_first) + " ~ " + ymd(m.news_last) + ")</small>" : "")],
+      ["종목 일봉", (m.bars || 0).toLocaleString() + "건 · " + (m.bars_syms || 0) + "종목" + (m.bars ? " <small>(" + ymd(m.bars_first) + " ~ " + ymd(m.bars_last) + ")</small>" : "")],
       ["부동산 실거래", (m.re_trade || 0).toLocaleString() + "건 매매 · " + (m.re_rent || 0).toLocaleString() + "건 전월세" + (m.re_trade ? " <small>(" + (m.re_regions || 0) + "개 지역 · " + ymd(m.re_first) + " ~ " + ymd(m.re_last) + ")</small>" : "")],
     ]) : '<div class="ad-muted">아직 없어요. 한투 키가 있으면 투자 탭을 볼 때 선물 미결제약정을 기록하며 만들어져요.</div>');
     var ns = (S && S.newsstand) || {};

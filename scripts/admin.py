@@ -143,6 +143,11 @@ def market_db_stats():
         except sqlite3.Error:
             pass
         try:
+            out["bars"], out["bars_syms"], out["bars_first"], out["bars_last"] = cur.execute(
+                "SELECT COUNT(*), COUNT(DISTINCT sym), MIN(d), MAX(d) FROM bars").fetchone()
+        except sqlite3.Error:
+            pass
+        try:
             out["re_trade"], out["re_regions"], out["re_first"], out["re_last"] = cur.execute(
                 "SELECT COUNT(*), COUNT(DISTINCT lawd), MIN(ymd), MAX(ymd) FROM re_trade").fetchone()
             out["re_rent"] = cur.execute("SELECT COUNT(*) FROM re_rent").fetchone()[0]

@@ -32,9 +32,11 @@ from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import DATA_DIR, INFOGRAPHIC_DIR, KST, ROOT, load_json, now_kst, save_json  # noqa: E402
+import bars  # noqa: E402
 import common  # noqa: E402
 import kis  # noqa: E402
 import kisfut  # noqa: E402
+import ustreasury  # noqa: E402
 import marketdb  # noqa: E402
 
 OUT_JS = os.path.join(DATA_DIR, "market-data.js")
@@ -75,24 +77,28 @@ INDICES_US = [["^GSPC", "S&P 500"], ["^IXIC", "나스닥"], ["^DJI", "다우"], 
 INDICES_GLOBAL = [["^N225", "닛케이 225"], ["000001.SS", "상해종합"], ["^HSI", "항셍"], ["^TWII", "대만 가권"],
                   ["^STOXX50E", "유로스톡스 50"], ["^GDAXI", "독일 DAX"], ["^FTSE", "영국 FTSE 100"]]
 # [심볼, 이름, 만기(년)] — 美 국채 금리 곡선
-RATES_US = [["US1Y", "美 1년", 1], ["2YY=F", "美 2년", 2], ["^FVX", "美 5년", 5], ["^TNX", "美 10년", 10], ["^TYX", "美 30년", 30]]
+RATES_US = [["US1Y", "美 1년", 1], ["UST2Y", "美 2년", 2], ["UST5Y", "美 5년", 5], ["^TNX", "美 10년", 10], ["^TYX", "美 30년", 30]]
 # 곡선 밖에 같이 보여 줄 금리
 RATES_OTHER = [["US-FF", "美 연방기금금리"], ["JP10Y", "日 10년 국채"]]
 # [심볼, 이름, 곱할 값]
 FX = [["KRW=X", "원/달러", 1], ["JPYKRW=X", "원/100엔", 100], ["EURKRW=X", "원/유로", 1], ["CNYKRW=X", "원/위안", 1],
       ["DX-Y.NYB", "달러인덱스", 1], ["JPY=X", "엔/달러", 1], ["EURUSD=X", "달러/유로", 1]]
 # [심볼, 이름, 분류, 단위]
-# 한투 해외지수 목록에 있는 원자재 위주 (천연가스만 Yahoo)
+# 한투 해외지수 목록에 있는 원자재만 (천연가스는 한투에 없고 Yahoo가 계속 막혀 뺌)
 CMDTY = [["CL=F", "WTI 원유", "에너지", "$/배럴"], ["BZ=F", "브렌트유", "에너지", "$/배럴"], ["DUBAI", "두바이유", "에너지", "$/배럴 · 현물"],
-         ["NG=F", "천연가스", "에너지", "$/MMBtu"], ["GC=F", "금", "귀금속", "$/온스 · COMEX"], ["SI=F", "은", "귀금속", "$/온스 · COMEX"],
+         ["GC=F", "금", "귀금속", "$/온스 · COMEX"], ["SI=F", "은", "귀금속", "$/온스 · COMEX"],
          ["LME-CU", "구리", "산업금속", "$/톤 · LME 현물"], ["LME-AL", "알루미늄", "산업금속", "$/톤 · LME 현물"],
          ["LME-ZN", "아연", "산업금속", "$/톤 · LME 현물"], ["ZC=F", "옥수수", "농산물", "¢/부셸 · CBOT"],
          ["KC=F", "커피", "농산물", "¢/파운드 · NYBOT"], ["COTTON", "면화", "농산물", "¢/파운드 · NYBOT"]]
+# 경제지표 화면 10장(산업·기업)에서만 쓰는 종목
+ECO_STOCKS = [["LIT", "리튬·배터리 ETF (LIT)"], ["086520.KQ", "에코프로"], ["066970.KS", "엘앤에프"], ["161390.KS", "한국타이어앤테크놀로지"]]
+# 경제지표 10장에서 "52주 최고보다"를 보여 줄 국내 종목
+ECO_KR_H52 = ["005930.KS", "000660.KS", "373220.KS", "006400.KS", "247540.KQ", "086520.KQ", "066970.KS", "161390.KS"]
 # 가상자산: 업비트 공개 시세(키 없음, 원화)
 CRYPTO = [["KRW-BTC", "비트코인"], ["KRW-ETH", "이더리움"], ["KRW-XRP", "엑스알피"], ["KRW-SOL", "솔라나"]]
 CRYPTO_TOP = 30       # 가상자산 히트맵·거래대금 순위에 쓰는 업비트 원화 마켓 수
 # 한투·업비트에서만 받는 것 (Yahoo에 같은 심볼이 없음)
-NO_YAHOO = {"US1Y", "US-FF", "JP10Y", "DUBAI", "LME-CU", "LME-AL", "LME-ZN", "COTTON"}
+NO_YAHOO = {"UST2Y", "UST5Y", "US1Y", "US-FF", "JP10Y", "DUBAI", "LME-CU", "LME-AL", "LME-ZN", "COTTON"}
 UPBIT_RE = re.compile(r"^KRW-[A-Z0-9]{2,10}$")
 CRYPTO_MIGRATE = {"BTC-USD": "KRW-BTC", "ETH-USD": "KRW-ETH", "XRP-USD": "KRW-XRP", "SOL-USD": "KRW-SOL"}
 BOND_ETF = [["TLT", "美 장기채 20년+ (TLT)"], ["IEF", "美 중기채 7-10년 (IEF)"], ["SHY", "美 단기채 1-3년 (SHY)"],
@@ -137,6 +143,7 @@ NEWS_QUERIES = [["kr", "코스피 OR 코스닥 증시"], ["us", "뉴욕증시 OR
 # 한국은행 ECOS 시장금리(일별, 817Y002): [항목코드, 이름]
 ECOS_ITEMS = [["010200000", "국고채 3년"], ["010210000", "국고채 10년"], ["010300000", "회사채 3년 AA-"], ["010502000", "CD 91일"]]
 YIELD_SYMBOLS = {"^IRX", "^FVX", "^TNX", "^TYX"}
+STALE_MAX = 86400     # 지난 값을 보여 줄 최대 시간(초)
 YAHOO_STATE = os.path.join(DATA_DIR, "yahoo-state.json")
 
 
@@ -817,14 +824,14 @@ def save_watch(w):
 
 
 def config(watch):
-    return {"futures_kr": kisfut.SYMBOLS, "indices_kr": INDICES_KR, "indices_us": INDICES_US, "indices_global": INDICES_GLOBAL, "rates_us": RATES_US, "rates_other": RATES_OTHER,
+    return {"futures_kr": kisfut.SYMBOLS, "eco_stocks": ECO_STOCKS, "indices_kr": INDICES_KR, "indices_us": INDICES_US, "indices_global": INDICES_GLOBAL, "rates_us": RATES_US, "rates_other": RATES_OTHER,
             "fx": FX, "cmdty": CMDTY, "crypto": CRYPTO, "bond_etf": BOND_ETF, "basket_kr": BASKET_KR, "basket_us": BASKET_US,
             "watch": {k: watch.get(k, []) for k in ("kr", "us", "fx", "cr")}}
 
 
 def all_symbols(watch):
     syms = []
-    for lst in (INDICES_KR, INDICES_US, INDICES_GLOBAL, RATES_US, RATES_OTHER, FX, CMDTY, CRYPTO, BOND_ETF, BASKET_KR, BASKET_US):
+    for lst in (INDICES_KR, INDICES_US, INDICES_GLOBAL, RATES_US, RATES_OTHER, FX, CMDTY, CRYPTO, BOND_ETF, BASKET_KR, BASKET_US, ECO_STOCKS):
         syms += [x[0] for x in lst]
     for k in ("kr", "us", "fx", "cr"):
         syms += [x["symbol"] for x in watch.get(k, [])]
@@ -867,6 +874,7 @@ def kis_fetch(k, syms, watch):
         for s in detail_kr:
             if s in q2:
                 kis.kr_detail(k, s, q2[s])
+        kis.kr_h52(k, ECO_KR_H52, q2)
         e1.update(e2)
         q1.update(q2)
         return q1, br, e1
@@ -983,6 +991,12 @@ def refresh(watch=None):
             except Exception as e:  # noqa: BLE001
                 log("미결제약정 실패: %s" % e)
         kinfo["calls"] = k.calls
+    ust_err = {}
+    try:  # 美 2년·5년: 미국 재무부 일별 금리
+        tq, ust_err = ustreasury.quotes(curl)
+        quotes.update(tq)
+    except Exception as e:  # noqa: BLE001
+        ust_err = {s: "미국 재무부: %s" % str(e)[:100] for s in ustreasury.WANT}
     try:
         build_names()
     except Exception as e:  # noqa: BLE001
@@ -1027,14 +1041,16 @@ def refresh(watch=None):
         kr_rates = fr.result() if fr else {"ok": True, "src": "kis", "items": kis_rates}
     for s in NO_YAHOO:  # 한투에서 못 받은 한투 전용 항목
         if s in syms and s not in quotes:
-            errors[s] = (kinfo["errors"] or {}).get(s) or ("한투 키 없음" if not key else "한투에서 받지 못함")
+            errors[s] = ust_err.get(s) or (kinfo["errors"] or {}).get(s) or ("한투 키 없음" if not key else "한투에서 받지 못함")
     # 이번에 못 받은 종목은 지난 값을 남겨 두고 '지난 값'으로 표시
     for s in errors:
         oq = (old.get("quotes") or {}).get(s)
         if oq:
             oq = dict(oq)
             oq["stale"] = True
-            quotes[s] = oq
+            oq.setdefault("stale_since", old.get("fetched_at") or time.time())
+            if time.time() - oq["stale_since"] < STALE_MAX:  # 하루 넘게 못 받은 값은 보여 주지 않음
+                quotes[s] = oq
     if not news and old.get("news"):
         news = old["news"]
     data = {
@@ -1052,6 +1068,14 @@ def refresh(watch=None):
         data["ok"] = False
         data["error"] = "시세를 하나도 받지 못했어요 (인터넷 연결 확인) · 지난 값을 보여 줘요"
     write_out(data)
+    try:  # 한 달 차트용 일봉을 조금씩 DB에
+        bk = kis.Kis(key, secret) if key and not kinfo["error"] else None
+        n_, bad_ = bars.fill(lambda s: _upbit_chart(s, "1m")[0] if UPBIT_RE.match(s) else _kis_chart(bk, s, "1m")[0],
+                             [s for s in sorted(quotes, key=lambda s: s not in detail and s not in syms) if (SRC["upbit"] if UPBIT_RE.match(s) else bk)])
+        if n_ or bad_:
+            log("일봉 %d종목 저장%s" % (n_, " · 실패 " + "; ".join("%s %s" % x for x in list(bad_.items())[:5]) if bad_ else ""))
+    except Exception as e:  # noqa: BLE001
+        log("일봉 실패: %s" % e)
     log("refresh %d/%d종목(한투 %d·업비트 %d·야후 %d%s, 한투 호출 %d) %.1f초 실패 %d · 뉴스 %d%s" % (
         len(quotes) - sum(1 for q in quotes.values() if q.get("stale")), len(syms), kinfo["count"], len(uq), len(yq),
         "" if fq else "(지난 값)", kinfo["calls"],
@@ -1210,6 +1234,8 @@ def _ratio(a_bars, b_bars, mul_):
 
 
 def _kis_chart(k, sym, rng):
+    if sym in ustreasury.WANT:
+        return ustreasury.chart(sym, rng)
     if re.match(r"^K[FN]-", sym):  # 국내 지수선물 주간·야간
         return kisfut.chart(k, sym, rng)
     if sym in kis.KR_INDEX:
@@ -1242,6 +1268,16 @@ def _kis_chart(k, sym, rng):
         if rng == "1d":
             return None, None
         pts = _ratio(kis.overseas_daily(k, "X", cs["KRW=X"][1]), kis.overseas_daily(k, "X", cs["EURUSD=X" if sym == "EURKRW=X" else "_CNY"][1]), sym == "EURKRW=X")
+        return pts[-6:] if rng == "1w" else pts[-23:], "1d"
+    if sym == "DX-Y.NYB":  # 달러인덱스: 환율 6개의 일봉으로 계산 (종가 선)
+        if rng == "1d":
+            return None, None
+        ds = [{datetime.fromtimestamp(b[0], KST).date(): b[4] for b in kis.overseas_daily(k, "X", cs[s][1])}
+              for s in ("EURUSD=X", "JPY=X", "_GBP", "_CAD", "_SEK", "_CHF")]
+        pts = []
+        for d in sorted(set.intersection(*[set(x) for x in ds])):
+            v = kis.dollar_index(*[x[d] for x in ds])
+            pts.append((int(datetime(d.year, d.month, d.day, 7, tzinfo=KST).timestamp()), v, v, v, v))
         return pts[-6:] if rng == "1w" else pts[-23:], "1d"
     not_stock = kis.OVERSEAS_IDS | kis.DERIVED_IDS | NO_YAHOO | set(x[0] for x in FX + CRYPTO)
     if US_RE.match(sym) and sym not in not_stock and not sym.startswith("^") and "=" not in sym:
@@ -1283,11 +1319,18 @@ def get_chart(sym, rng):
         except Exception as e:  # noqa: BLE001
             err = err or str(e)[:140]
     if not pts:
+        log("차트 실패: %s %s · %s" % (sym, rng, err or "자료 없음"))
+        if rng == "1m":  # DB에 쌓아 둔 일봉
+            old_ = bars.load(sym)
+            if len(old_) >= 2:
+                return {"v": 2, "at": time.time(), "sym": sym, "range": rng, "kind": "1d", "src": "db", "points": old_, "stale": True}
         if c and c.get("v") == 2:
             return dict(c, stale=True)
         raise RuntimeError("차트 자료를 받지 못했어요" + (" · " + err if err else ""))
     res = {"v": 2, "at": time.time(), "sym": sym, "range": rng, "kind": kind, "src": src,
            "points": [[int(b[0])] + [round(float(x), 6) for x in b[1:5]] for b in pts if b and b[0]]}
+    if rng == "1m":
+        bars.save(sym, res["points"])
     cache = {kk: v for kk, v in cache.items() if time.time() - v.get("at", 0) < 86400}
     cache[key] = res
     save_json(CHART_CACHE, cache)
@@ -1322,6 +1365,9 @@ def handle(req):
     if op == "re":  # 부동산(실거래가·관심단지) — scripts/realestate.py
         import realestate
         return realestate.handle(req)
+    if op == "eco":  # 경제지표 — scripts/econ.py
+        import econ
+        return econ.handle(req)
     if op == "chart":  # 시세 갱신을 기다리지 않게 잠금 밖에서
         return {"ok": True, "chart": get_chart(str(req.get("symbol", "")), str(req.get("range", "")))}
     with Lock():

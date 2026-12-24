@@ -24,6 +24,7 @@ MASTER_URL = "https://new.real.download.dws.co.kr/common/master/frgn_code.mst.zi
 TOKEN_FILE = os.path.join(DATA_DIR, "kis-token.json")
 EXCD_FILE = os.path.join(DATA_DIR, "kis-excd.json")
 MINUTE_FILE = os.path.join(DATA_DIR, "kis-minutes.json")
+H52_FILE = os.path.join(DATA_DIR, "kis-h52.json")
 MASTER_FILE = os.path.join(DATA_DIR, "kis-frgn-master.json")
 OVERRIDE_FILE = os.path.join(ROOT, "kis_codes.json")
 CURL = "/usr/bin/curl" if os.path.exists("/usr/bin/curl") else "curl"
@@ -424,6 +425,35 @@ def kr_detail(k, sym, q):
     q["sp"], q["sx"] = minute_series(k, code)
 
 
+def kr_h52(k, syms, quotes):
+    """관심종목이 아닌 국내 종목의 250일(≈52주) 최고·최저. 하루에 한 번만 받아 파일에 둔다."""
+    day = now_kst().strftime("%Y%m%d")
+    cache = load_json(H52_FILE, {}) or {}
+    if cache.get("day") != day:
+        cache = {"day": day, "v": {}}
+    changed = False
+    for s in syms:
+        q = quotes.get(s)
+        if not q or q.get("h52"):
+            continue
+        v = cache["v"].get(s)
+        if not v:
+            try:
+                d, _ = k.get("/uapi/domestic-stock/v1/quotations/inquire-price", "FHKST01010100",
+                             {"FID_COND_MRKT_DIV_CODE": "J", "FID_INPUT_ISCD": s.split(".")[0]})
+            except Exception:  # noqa: BLE001
+                continue
+            o = d.get("output") or {}
+            v = [_num(o.get("d250_hgpr")), _num(o.get("d250_lwpr"))]
+            if not v[0]:
+                continue
+            cache["v"][s], changed = v, True
+        q["h52"] = max(v[0], q.get("hi") or 0)
+        q["l52"] = min(v[1], q.get("lo") or v[1]) if v[1] else None
+    if changed:
+        _private_write(H52_FILE, json.dumps(cache, separators=(",", ":")))
+
+
 _minute_lock = threading.Lock()
 
 
@@ -715,6 +745,11 @@ def kr_rates_from(quotes):
     return items
 
 
+def dollar_index(e, j, gb, ca, se, ch):
+    """달러인덱스 ICE 공식: 유로·엔·파운드·캐나다달러·크로나·프랑"""
+    return 50.14348112 * e ** -0.576 * j ** 0.136 * gb ** -0.119 * ca ** 0.091 * se ** 0.042 * ch ** 0.036
+
+
 def derive_fx(quotes):
     """한투 환율로 원/유로 · 원/위안 · 달러인덱스(ICE 공식)를 계산한다. 원/엔은 1엔 기준으로 맞춘다."""
     out = {}
@@ -747,7 +782,7 @@ def derive_fx(quotes):
     usd, eur, cny = g("KRW=X"), g("EURUSD=X"), g("_CNY")
     make("EURKRW=X", "원/유로", lambda a, b: a * b, [usd, eur])
     make("CNYKRW=X", "원/위안", lambda a, b: a / b, [usd, cny])
-    make("DX-Y.NYB", "달러인덱스", lambda e, j, gb, ca, se, ch: 50.14348112 * e ** -0.576 * j ** 0.136 * gb ** -0.119 * ca ** 0.091 * se ** 0.042 * ch ** 0.036,
+    make("DX-Y.NYB", "달러인덱스", dollar_index,
          [eur, g("JPY=X"), g("_GBP"), g("_CAD"), g("_SEK"), g("_CHF")])
     return out
 

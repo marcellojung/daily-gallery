@@ -5,6 +5,7 @@
   python3 scripts/update.py                   # 수동 실행 (항상 실행)
   python3 scripts/update.py --source schedule # 예약 실행: 08:00/16:30 이후 아직 안 돌았을 때만 실행
   python3 scripts/update.py --target retry    # 지난번 수집에 실패한 채널만 다시 수집 + 남은 요약 처리
+  python3 scripts/update.py --target summarize # 새 영상 확인 없이 대기 중인 요약만 이어서
   python3 scripts/update.py --target rebuild  # 영상 확인 없이 파일 → DB → 페이지만 다시 만들기
                                               # (인포그래픽·데이터 표·아이디어 탭의 '다시 읽기' 버튼)
   python3 scripts/update.py --target subs     # 설명 기반 요약 전부 자막을 다시 받아 보고, 받은 것은 다시 요약
@@ -49,6 +50,35 @@ def auto_retry_due(now):
     except ValueError:
         return True
     return now - last >= timedelta(minutes=settings()["auto_retry_gap_min"])
+
+
+PENDING_TRIES = 3  # 한 개도 못 한 채 끝난 '이어서 요약'은 자동 수집 시각마다 이만큼만
+
+
+def pending_due(now):
+    """지난 업데이트에서 다 못 한 요약이 남았으면 이어서 할 차례인지."""
+    import summarize_local
+    if not summarize_local.find_claude() or not summarize_local.pending_items():
+        return False
+    pt = load_json(LAST_PATH, {}).get("pending_try") or {}
+    return pt.get("slot") != latest_slot(now).isoformat() or pt.get("count", 0) < PENDING_TRIES
+
+
+def run_pending(now):
+    """새 영상 확인 없이 대기 중인 요약만 이어서 처리한다."""
+    import build
+    import summarize_local
+    print("대기 중인 요약 이어서 하는 중…", flush=True)
+    summ = summarize_local.run()
+    rec, slot = load_json(LAST_PATH, {}) or {}, latest_slot(now).isoformat()
+    pt = rec.get("pending_try") or {}
+    miss = (pt.get("count", 0) if pt.get("slot") == slot else 0) + (0 if summ["done"] else 1)
+    rec.update(summarized=(rec.get("summarized") or 0) + summ["done"], pending=summ["pending"], failed=summ["failed"],
+               claude_code=summ["claude"], pending_at=now.isoformat(timespec="seconds"), pending_try={"slot": slot, "count": miss})
+    save_json(LAST_PATH, rec)
+    build.main()
+    print("이어서 요약 완료 · 요약 %d개%s" % (summ["done"], " · 대기 %d개" % summ["pending"] if summ["pending"] else ""), flush=True)
+    return 0
 
 
 def mark_running(source, target="youtube"):
@@ -96,6 +126,8 @@ def description_videos(days=None):
         if cutoff and (meta.get("published") or "") < cutoff:
             continue
         meta.setdefault("id", os.path.basename(path)[:-3])
+        if meta.get("kind") == "blog" or meta["id"].startswith("nb-"):  # 블로그 글엔 자막이 없음
+            continue
         out.append((meta, path))
     return out
 
@@ -192,7 +224,7 @@ def run_subs(args):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--source", default="manual", choices=["manual", "app", "schedule"])
-    ap.add_argument("--target", default="youtube", choices=["youtube", "retry", "rebuild", "subs"],
+    ap.add_argument("--target", default="youtube", choices=["youtube", "retry", "rebuild", "subs", "summarize"],
                     help="youtube: 새 영상 확인·요약·페이지 갱신(기본) / retry: 실패한 채널만 다시 수집 / rebuild: 페이지·DB만 다시 만들기 / subs: 설명 기반 요약의 자막 다시 받기")
     args = ap.parse_args()
     ensure_dirs()
@@ -218,8 +250,11 @@ def main():
         return 0  # 관리 탭에서 자동 수집을 껐음
     if args.source == "schedule" and covered(now):
         if not auto_retry_due(now):
-            return 0  # 이번 시각(08:00/16:30) 몫은 이미 처리됨
-        args.target, auto_retry = "retry", True  # 수집 실패한 채널이 있으면 30분 간격으로 최대 3번 자동 재시도
+            if not pending_due(now):
+                return 0  # 이번 시각(08:00/16:30) 몫은 이미 처리됨
+            args.target = "summarize"
+        else:
+            args.target, auto_retry = "retry", True  # 수집 실패한 채널이 있으면 30분 간격으로 최대 3번 자동 재시도
     args.auto_retry = auto_retry
 
     mark_running(args.source, args.target)
@@ -230,6 +265,8 @@ def main():
             build.main()
             print("완료 · 페이지와 데이터 표를 다시 만들었어요", flush=True)
             return 0
+        if args.target == "summarize":
+            return run_pending(now)
         if args.target == "subs":
             return run_subs(args)
         return run(args, now)
