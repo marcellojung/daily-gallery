@@ -9,7 +9,7 @@
 (function () {
   "use strict";
   var native = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.gallery);
-  var SUBS = [["all", "종합", "1"], ["kr", "국내주식", "2"], ["us", "해외주식", "3"], ["fx", "채권·원자재", "4"], ["cr", "가상자산", "5"], ["re", "부동산", "6"], ["eco", "경제지표", "7"]];
+  var SUBS = [["all", "종합", "1"], ["kr", "국내주식", "2"], ["us", "해외주식", "3"], ["fx", "채권·원자재", "4"], ["cr", "가상자산", "5"], ["re", "부동산", "6"], ["eco", "경제지표", "7"], ["pf", "내 성과", "8"]];
   var MKS = ["kr", "us", "fx", "cr"], MKLABEL = { kr: "국내", us: "해외", fx: "채권·원자재·환율", cr: "가상자산" };
   var infoDate = "";
   // 갱신 주기: 관리 탭 설정(data/settings.js · market_period_sec), 없으면 60초
@@ -119,7 +119,7 @@
   function closeSug() { var d = document.getElementById("iv-sug"); if (d) d.remove(); sugFor = null; sugItems = []; }
   function showSug(input) {
     var v = input.value.trim();
-    if (!v || /^[1-7]$/.test(v)) { closeSug(); return; }
+    if (!v || /^[1-8]$/.test(v)) { closeSug(); return; }
     if (!window.MARKET_NAMES) { loadNames(function () { if (document.activeElement === input) showSug(input); }); return; }
     var mk = input.getAttribute("data-add") || (cur === "all" ? "" : cur);
     sugItems = searchNames(v, mk); sugIdx = 0; sugFor = input;
@@ -1420,6 +1420,10 @@
       if (keep2) restoreInput(keep2);
       return;
     }
+    if (cur === "pf" && document.getElementById("iv-pf")) {  // 내 성과는 perf.js가 따로 그림 (적던 내용이 지워지지 않게)
+      var tp3 = document.querySelector("#iv .tape"); if (tp3) tp3.outerHTML = tape();
+      paintStatus(); return;
+    }
     if (cur === "re" && reView === "move" && document.getElementById("iv-mv")) {  // 갈아타기 계산도 movecalc.js가 따로 그림
       var tp4 = document.querySelector("#iv .tape"); if (tp4) tp4.outerHTML = tape();
       if (window.MoveCalc) window.MoveCalc.refresh();  // 실거래 자료가 바뀌었으면 단지 목록만 새로
@@ -1429,12 +1433,13 @@
     var ae = document.activeElement, keep = ae && ae.id && ae.id.indexOf("iv-") === 0 ? { id: ae.id, v: ae.value, s: ae.selectionStart } : null;
     var fk = SUBS.map(function (s) { return '<a href="#invest/' + s[0] + '" class="' + (s[0] === cur ? "on" : "") + '"><b>' + s[2] + "</b>" + esc(s[1]) + "</a>"; }).join("");
     var head = '<div class="cmd"><span class="logo">투자</span><div class="fk">' + fk + "</div>" +
-      '<div class="go"><span>&gt;</span><input id="iv-go" placeholder="이름·티커 → 상세 / 관심 추가  (예: 삼성전자, 엔비디아, 비트코인, GC=F)   1~7 화면 · R 새로고침 · / 입력" autocomplete="off" spellcheck="false"><button data-go>GO</button></div>' +
+      '<div class="go"><span>&gt;</span><input id="iv-go" placeholder="이름·티커 → 상세 / 관심 추가  (예: 삼성전자, 엔비디아, 비트코인, GC=F)   1~8 화면 · R 새로고침 · / 입력" autocomplete="off" spellcheck="false"><button data-go>GO</button></div>' +
       '<span class="clock" id="iv-clock">' + clockHtml() + "</span></div>" +
       '<div class="stat" id="iv-stat">' + statusHtml() + "</div>";
     var body;
     if (!M && cur === "re") body = viewRE();
     else if (!M && cur === "eco") body = viewECO();
+    else if (cur === "pf") body = (M ? tape() : "") + (window.PerfView ? window.PerfView.html() : "");
     else if (!M) {
       body = '<div class="pn"><div class="bd"><div class="empty-s" style="padding:50px 10px">' +
         (native ? "시세를 받아오는 중이에요… (처음엔 10~20초 걸려요)" : "아직 받아 둔 시세가 없어요.<br>맥 앱에서 투자 탭을 열거나, 터미널에서 <code>python3 scripts/market.py</code>를 실행하세요.") + "</div></div></div>";
@@ -1573,7 +1578,7 @@
   // ---------------------------------------------------------------- 입력
   function runCommand(raw) {
     var t = String(raw || "").trim(); if (!t) return;
-    if (/^[1-7]$/.test(t)) { location.hash = "invest/" + SUBS[+t - 1][0]; return; }
+    if (/^[1-8]$/.test(t)) { location.hash = "invest/" + SUBS[+t - 1][0]; return; }
     if (/^(r|refresh|새로고침)$/i.test(t)) { refresh(true); return; }
     var sym = t.split(/\s+/)[0].toUpperCase();
     var cands = /^\d{6}$/.test(sym) ? [sym + ".KS", sym + ".KQ"] : [sym];
@@ -1670,7 +1675,7 @@
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey || document.getElementById("nm")) return;
-    if (/^[1-7]$/.test(e.key)) { e.preventDefault(); location.hash = "invest/" + SUBS[+e.key - 1][0]; }
+    if (/^[1-8]$/.test(e.key)) { e.preventDefault(); location.hash = "invest/" + SUBS[+e.key - 1][0]; }
     else if (e.key === "r" || e.key === "R" || e.key === "ㄱ") { e.preventDefault(); if (cur === "re" && reView !== "move") { if (!reLoading) reCall({ sub: "refresh" }); } else if (cur === "eco") ecoCall("refresh"); else refresh(true); }
     else if (e.key === "/") { e.preventDefault(); var g = document.getElementById("iv-go"); if (g) g.focus(); }
   });
@@ -1696,6 +1701,7 @@
     try { localStorage.setItem(LS_SUB, cur); } catch (e) {}
     render();
     if (cur === "re" && !reLoading && Date.now() - reTried > 60000) reLoad();
+    if (cur === "pf" && window.PerfView) window.PerfView.enter();
     if (cur === "eco" && !ecoBusy && Date.now() - ecoTried > 60000) ecoLoad();
     if (native && !loading && Date.now() - lastFetch() >= periodMs() && Date.now() - lastTry >= 15000) refresh(false);
     if (!native && !lastTry) lastTry = Date.now();
