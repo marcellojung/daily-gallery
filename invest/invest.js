@@ -9,7 +9,7 @@
 (function () {
   "use strict";
   var native = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.gallery);
-  var SUBS = [["all", "종합", "1"], ["kr", "국내주식", "2"], ["us", "해외주식", "3"], ["fx", "채권·원자재", "4"], ["cr", "가상자산", "5"], ["re", "부동산", "6"]];
+  var SUBS = [["all", "종합", "1"], ["kr", "국내주식", "2"], ["us", "해외주식", "3"], ["fx", "채권·원자재", "4"], ["cr", "가상자산", "5"], ["re", "부동산", "6"], ["eco", "경제지표", "7"]];
   var MKS = ["kr", "us", "fx", "cr"], MKLABEL = { kr: "국내", us: "해외", fx: "채권·원자재·환율", cr: "가상자산" };
   var infoDate = "";
   // 갱신 주기: 관리 탭 설정(data/settings.js · market_period_sec), 없으면 60초
@@ -119,7 +119,7 @@
   function closeSug() { var d = document.getElementById("iv-sug"); if (d) d.remove(); sugFor = null; sugItems = []; }
   function showSug(input) {
     var v = input.value.trim();
-    if (!v || /^[1-5]$/.test(v)) { closeSug(); return; }
+    if (!v || /^[1-7]$/.test(v)) { closeSug(); return; }
     if (!window.MARKET_NAMES) { loadNames(function () { if (document.activeElement === input) showSug(input); }); return; }
     var mk = input.getAttribute("data-add") || (cur === "all" ? "" : cur);
     sugItems = searchNames(v, mk); sugIdx = 0; sugFor = input;
@@ -486,7 +486,7 @@
     if (!d || !d.quotes) return;
     M = d; NAME = {}; MUL = {}; FXSET = {};
     var c = d.config || {};
-    ["futures_kr", "indices_kr", "indices_us", "indices_global", "rates_us", "rates_other", "fx", "cmdty", "crypto", "bond_etf", "basket_kr", "basket_us"].forEach(function (k) {
+    ["futures_kr", "eco_stocks", "indices_kr", "indices_us", "indices_global", "rates_us", "rates_other", "fx", "cmdty", "crypto", "bond_etf", "basket_kr", "basket_us"].forEach(function (k) {
       (c[k] || []).forEach(function (x) { NAME[x[0]] = x[1]; if (["rates_us", "rates_other", "fx", "cmdty", "crypto", "bond_etf"].indexOf(k) >= 0) FXSET[x[0]] = 1; });
     });
     (c.fx || []).forEach(function (x) { if (x[2] && x[2] !== 1) MUL[x[0]] = x[2]; });
@@ -930,6 +930,114 @@
 
   // ---------------------------------------------------------------- 화면별 구성
   function cfg(k) { return (M && M.config && M.config[k]) || []; }
+  // ---------------------------------------------------------------- 경제지표 (하이엠 책 두 권의 지표) — scripts/econ.py
+  var ecoBook = "memo"; try { ecoBook = localStorage.getItem("dailyGallery.ecoBook") || "memo"; } catch (e) {}
+  var ECO = null, ecoBusy = false, ecoErr = "", ecoTried = 0;
+  function ecoPaint() { if (cur === "eco" && onTab()) render(); }
+  function ecoCall(sub) {
+    if (!native || ecoBusy) return;
+    ecoBusy = true; ecoPaint();
+    post({ op: "eco", sub: sub }, function (res) {
+      ecoBusy = false;
+      if (res && res.ok && res.data) { ECO = res.data; ecoErr = ""; } else ecoErr = (res && res.error) || "경제지표를 받지 못했어요";
+      ecoPaint();
+    });
+  }
+  function ecoLoad() {  // 저장해 둔 것부터 보여 주고, 뒤에서 새로 발표된 것이 있는지 확인
+    ecoTried = Date.now();
+    if (ECO) { ecoCall("view"); return; }
+    var sc = document.createElement("script"); sc.src = "data/econ-data.js?t=" + Date.now();
+    sc.onload = function () { ECO = window.ECON || ECO; sc.remove(); ecoPaint(); ecoCall("view"); };
+    sc.onerror = function () { sc.remove(); ecoCall("view"); };
+    document.head.appendChild(sc);
+  }
+  var TONE = { good: "●", mid: "●", warn: "▲", bad: "■" };
+  function ecoNum(v, d) { return (v < 0 ? "−" : "") + fmt(Math.abs(v), d); }
+  // 선 그림: 기준선(line), 0선(zero), 비교 선(second)
+  function ecoSvg(c, W, H, big) {
+    var pts = c.pts || [], n = pts.length; if (n < 2) return "";
+    var v = pts.map(function (p) { return p[1]; }), s2 = c.second ? c.second.pts : [], all = v.concat(s2.filter(function (x) { return x != null; }));
+    if (c.second && c.second.name === "반도체" && !big) { s2 = []; all = v; }
+    var lo = Math.min.apply(null, all), hi = Math.max.apply(null, all), sp = hi - lo || 1;
+    [c.line, c.zero].forEach(function (x) { if (x != null && x > lo - sp * 1.2 && x < hi + sp * 1.2) { lo = Math.min(lo, x); hi = Math.max(hi, x); } });
+    sp = (hi - lo) || 1; lo -= sp * .08; hi += sp * .08;
+    var L = big ? 48 : 2, R = big ? 14 : 6, T = 6, B = big ? 22 : 4;
+    var X = function (i) { return L + i / (n - 1) * (W - L - R); }, Y = function (y) { return T + (hi - y) / (hi - lo) * (H - T - B); };
+    var path = function (a) { return a.map(function (y, i) { return y == null ? null : X(i).toFixed(1) + "," + Y(y).toFixed(1); }).filter(Boolean).join(" "); };
+    var g = "", inR = function (x) { return x != null && x >= lo && x <= hi; };
+    if (big) for (var k = 0; k <= 4; k++) { var yv = lo + (hi - lo) * k / 4; g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(yv).toFixed(1) + '" y2="' + Y(yv).toFixed(1) + '" stroke="' + K.grid + '"/><text x="' + (L - 6) + '" y="' + (Y(yv) + 4).toFixed(1) + '" text-anchor="end" font-size="10.5" fill="' + K.mute + '">' + ecoNum(yv, hi - lo > 50 ? 0 : hi - lo > 5 ? 1 : 2) + "</text>"; }
+    if (inR(c.zero)) g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(c.zero).toFixed(1) + '" y2="' + Y(c.zero).toFixed(1) + '" stroke="' + K.ln2 + '"/>';
+    if (inR(c.line)) g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(c.line).toFixed(1) + '" y2="' + Y(c.line).toFixed(1) + '" stroke="' + K.hi + '" stroke-dasharray="4 3"/>' + (big ? '<text x="' + (W - R) + '" y="' + (Y(c.line) - 5).toFixed(1) + '" text-anchor="end" font-size="10.5" fill="' + K.hi + '">기준 ' + c.line + "</text>" : "");
+    if (s2.length) g += '<polyline fill="none" stroke="' + K.dn + '" stroke-width="1.4" stroke-dasharray="3 2" points="' + path(s2) + '"/>';
+    g += '<polyline fill="none" stroke="' + K.up + '" stroke-width="' + (big ? 2 : 1.6) + '" points="' + path(v) + '"/><circle cx="' + X(n - 1).toFixed(1) + '" cy="' + Y(v[n - 1]).toFixed(1) + '" r="3" fill="' + K.up + '"/>';
+    if (big) [0, Math.floor((n - 1) / 2), n - 1].forEach(function (i, j) { g += '<text x="' + X(i).toFixed(1) + '" y="' + (H - 5) + '" font-size="10.5" fill="' + K.mute + '" text-anchor="' + ["start", "middle", "end"][j] + '">' + esc(pts[i][0]) + "</text>"; });
+    return '<svg viewBox="0 0 ' + W + " " + H + '" font-family="Inter Tight, -apple-system, Noto Sans KR, sans-serif">' + g + "</svg>";
+  }
+  function ecoLive(c) { var q = c.live && Q(c.live); return q && q.p != null && !q.stale ? q : null; }
+  function ecoFind(k) { var a = String(k).split(":"); return a[0] === "b" ? ECO.cards[+a[1]] : ECO.chapters[+a[1]].items[+a[2]]; }
+  function ecoCard(c, i) {
+    if (c.empty) return '<div class="eco"><div class="eh"><i>' + c.no + "</i><b>" + esc(c.name) + "</b><small>" + esc(c.about) + '</small></div><div class="empty-s">' + (ecoBusy ? "받는 중…" : "아직 받지 못했어요") + "</div></div>";
+    var q = ecoLive(c);
+    return '<div class="eco" data-eco="' + i + '"><div class="eh"><i>' + c.no + "</i><b>" + esc(c.name) + "</b><small>" + esc(c.about) + "</small></div>" +
+      '<div class="ev"><span class="num">' + (c.signed && c.value > 0 ? "+" : "") + ecoNum(q ? q.p : c.value, c.dec) + "</span><small>" + esc(c.unit) + "</small>" + (q ? '<span class="chp num ' + cls(q.chp) + '">' + pct(q.chp) + "</span>" : "") + "</div>" +
+      (c.state ? '<div class="es t-' + c.tone + '"><i>' + (TONE[c.tone] || "") + "</i>" + esc(c.state) + "</div>" : '<div class="es">&nbsp;</div>') + ecoSvg(c, 300, 64) +
+      '<div class="en">' + (q ? "지금 값 · 월평균 " + ecoNum(c.value, c.dec) + " (" + esc(c.asof) + ")" : esc(c.asof) + " 기준") + (c.note ? String(c.note).split(" · ").map(function (t) { return ' · <span class="nb">' + esc(t) + "</span>"; }).join("") : "") + "</div></div>";
+  }
+  function ecoFirm(f) {
+    var mx = Math.max.apply(null, f.pts.map(function (p) { return Math.abs(p[1]); })) || 1, n = f.pts.length, W = 300, H = 84, bw = W / n, z = H - 16;
+    return '<div class="eco" data-sym="' + esc(f.sym) + '"><div class="eh"><i>+</i><b>' + esc(f.name) + " 영업이익</b><small>기업 주가</small></div>" +
+      '<div class="ev"><span class="num">' + ecoNum(f.value / 1e4, 1) + "</span><small>조 원 · " + esc(f.asof) + "</small>" + (f.yoy != null ? '<span class="chp num ' + cls(f.yoy) + '">전년 대비 ' + pct(f.yoy) + "</span>" : "") + "</div>" +
+      '<svg class="tall" viewBox="0 0 ' + W + " " + H + '" font-family="Inter Tight, -apple-system, Noto Sans KR, sans-serif">' + f.pts.map(function (p, i) {
+        var h = Math.max(1, Math.abs(p[1]) / mx * (z - 14)), est = /E$/.test(p[0]), x = i * bw + bw * .2, c = p[1] < 0 ? K.dn : K.up;
+        return '<rect x="' + x.toFixed(1) + '" width="' + (bw * .6).toFixed(1) + '" y="' + (z - h).toFixed(1) + '" height="' + h.toFixed(1) + '" rx="2" fill="' + c + '"' + (est ? ' opacity=".45"' : "") + "/>" +
+          '<text x="' + (i * bw + bw / 2).toFixed(1) + '" y="' + (z - h - 4).toFixed(1) + '" text-anchor="middle" font-size="10" fill="' + K.soft + '">' + ecoNum(p[1] / 1e4, 1) + '</text><text x="' + (i * bw + bw / 2).toFixed(1) + '" y="' + (H - 3) + '" text-anchor="middle" font-size="10" fill="' + K.mute + '">' + esc(p[0].slice(2, 4) + (est ? "추정" : "")) + "</text>";
+      }).join("") + '</svg><div class="en">연한 막대 = 한투 애널리스트 추정 · 출처 한국투자증권</div></div>';
+  }
+  function viewECO() {
+    var E = ECO;
+    var bar = '<div class="re-meta eco-meta">' + (ecoBusy ? '<span class="re-spin"></span>' + (E ? "새로 발표된 것이 있는지 확인 중" : "처음이라 3~4년 치를 받는 중이에요 (1분쯤)") : E && E.at ? "마지막으로 받은 때 " + kst(E.at, true) + (E.next ? " · 다음 확인 " + kst(E.next, true) : "") : "") +
+      (native ? ' <button class="re-btn" data-eco-refresh' + (ecoBusy ? " disabled" : "") + ">↻ 다시 받기</button>" : "") + "</div>" +
+      (ecoErr ? '<div class="re-warn">' + esc(ecoErr) + "</div>" : "") + (E && E.errors && E.errors.length ? '<div class="re-warn">못 받은 것 · ' + esc(E.errors.slice(0, 3).join(" · ")) + (E.errors.length > 3 ? " 외 " + (E.errors.length - 3) + "개" : "") + " (저장해 둔 값을 보여 줘요)</div>" : "");
+    if (!E) return bar + '<section class="pn"><div class="bd"><div class="empty-s" style="padding:40px 10px">' + (native ? "경제지표를 준비하고 있어요…" : "경제지표는 맥 앱에서 받아요.") + "</div></div></section>";
+    var memo = ecoBook !== "nine" && E.chapters;
+    var seg = '<div class="eco-top"><span class="seg">' + [["memo", "경제지표 알고 갑시다"], ["nine", "경제지표 9"]].map(function (o) {
+      return '<button data-eco-book="' + o[0] + '" class="' + ((memo ? "memo" : "nine") === o[0] ? "on" : "") + '">' + o[1] + "</button>"; }).join("") + "</span>" + bar + "</div>";
+    var key = '<div class="ivnote">카드를 누르면 큰 차트와 읽는 법이 나와요 · ● 괜찮음·보통 ▲ 눈여겨볼 것 ■ 조심 · 색 판정은 널리 쓰는 읽는 법을 단순하게 옮긴 참고용이에요</div>';
+    if (!memo) return seg + '<div class="grid">' + panel("E9", "흔들리지 않는 투자를 위한 경제지표 9", '<div class="ecos">' + (E.cards || []).map(function (c, i) { return ecoCard(c, "b:" + i); }).join("") + (E.firms || []).map(ecoFirm).join("") + "</div>" + key, { cls: "c12", ex: "9가지 + 보너스(영업이익)" }) + "</div>";
+    var now = '<section class="pn eco-now c12"><div class="bd"><div class="nowc">' + (E.now || []).map(function (n) { return '<span class="es t-' + n[1] + '"><i>' + (TONE[n[1]] || "") + "</i><small>" + esc(n[0]) + "</small>" + esc(n[2]) + "</span>"; }).join("") + "</div><p>" + esc(E.say || "") + "</p></div></section>";
+    return seg + '<div class="grid">' + now + E.chapters.map(function (c, ci) {
+      var qs = (c.quotes || []).map(function (g) {
+        var cells = g[1].map(function (sym) {
+          var q = Q(sym); if (!q || q.p == null) return "";
+          var hi = q.h52 ? (q.p / q.h52 - 1) * 100 : null;
+          return '<div data-sym="' + esc(sym) + '"><span class="n">' + esc(nm(sym)) + '</span><span class="v num">' + price(sym) + '</span><span class="c num ' + cls(q.chp) + '">' + pct(q.chp) + "</span>" +
+            (hi != null ? '<span class="h">52주 최고보다 <b class="num">' + pct(hi) + "</b></span>" : sym === "^VIX" ? '<span class="h">' + (q.p >= 30 ? "공포 구간 (30 이상)" : q.p >= 20 ? "불안 (20~30)" : "차분함 (20 아래)") + "</span>" : "") + "</div>";
+        }).join("");
+        return cells ? '<h4 class="eco-g">' + esc(g[0]) + '</h4><div class="mini eco-q">' + cells + "</div>" : "";
+      }).join("");
+      var firms = c.no === "10장" && (E.firms || []).length ? '<h4 class="eco-g">실적 (바텀업)</h4><div class="ecos">' + E.firms.map(ecoFirm).join("") + "</div>" : "";
+      return panel(c.no, c.title, '<p class="eco-say">' + esc(c.text) + "</p>" + (c.items.length ? '<div class="ecos">' + c.items.map(function (x, i) { return ecoCard(x, "c:" + ci + ":" + i); }).join("") + "</div>" : "") + qs + firms,
+        { cls: "c12", ex: (c.links || []).map(function (l) { return '<a href="' + esc(l[1]) + '" target="_blank" rel="noopener">' + esc(l[0]) + " ↗</a>"; }).join(" · ") });
+    }).join("") + panel("원칙", "변하지 않는 다섯 가지", '<ol class="eco-rule"><li>가격은 오르내리고 사이클은 반복되지만, 기술은 진보하고 경제는 성장한다</li><li>인플레이션은 거의 항상 있다</li><li>반도체 산업의 성장은 이어진다 (전기차·데이터센터·AI)</li><li>정치 이벤트는 반복된다</li><li>미국 증시는 길게 보면 올라왔다</li></ol>' + key, { cls: "c12", ex: "내 메모에서" }) + "</div>";
+  }
+  function openEco(c) {
+    closeDetail();
+    var q = ecoLive(c), el = document.createElement("div"); el.id = "iv-dt";
+    el.innerHTML = '<div class="dtb" role="dialog" aria-modal="true"><h3>' + (c.no ? c.no + ". " : "") + esc(c.name) + " <small>" + esc(c.about) + '</small><button data-x aria-label="닫기">✕</button></h3><div class="in">' +
+      '<div><span class="px">' + ecoNum(q ? q.p : c.value, c.dec) + '</span> <span class="ecu">' + esc(c.unit) + '</span></div>' + (c.state ? '<div class="es t-' + c.tone + '"><i>' + (TONE[c.tone] || "") + "</i>" + esc(c.state) + "</div>" : "") + '<div id="iv-dtc">' + ecoSvg(c, 720, 240, true) + "</div>" +
+      (c.second ? '<p class="eco-p mt">실선 = ' + esc(c.name) + " · 점선 = " + esc(c.second.name) + "</p>" : "") + '<p class="eco-p"><b>읽는 법</b> ' + esc(c.how) + "</p>" + (c.book ? '<p class="eco-p"><b>책 기준</b> ' + esc(c.book) + "</p>" : "") +
+      '<p class="eco-p mt">' + esc(c.asof) + " 기준 · 출처 " + esc(c.src) + (c.note ? " · " + esc(c.note) : "") + "</p></div></div>";
+    document.body.appendChild(el);
+    el.addEventListener("click", function (e) { if (e.target === el || e.target.closest("[data-x]")) closeDetail(); });
+  }
+  document.addEventListener("click", function (e) {
+    if (!e.target.closest) return;
+    if (e.target.closest("[data-eco-refresh]")) { ecoCall("refresh"); return; }
+    var bk = e.target.closest("[data-eco-book]");
+    if (bk) { ecoBook = bk.getAttribute("data-eco-book"); try { localStorage.setItem("dailyGallery.ecoBook", ecoBook); } catch (er) {} ecoPaint(); return; }
+    var b = e.target.closest("[data-eco]"); if (b && ECO) openEco(ecoFind(b.getAttribute("data-eco")));
+  });
+
   // ---------------------------------------------------------------- 지수선물: 밤·아침엔 '장전 분위기'(야간선물 먼저), 낮엔 주간 선물 먼저
   function futNight() {  // 15:45~다음 날 08:45, 주말이면 야간 쪽을 먼저
     var d = new Date(Date.now() + 9 * 3600e3), hm = d.getUTCHours() * 100 + d.getUTCMinutes(), w = d.getUTCDay();
@@ -1119,7 +1227,7 @@
     var s210 = now[1] != null && now[3] != null ? Math.round((now[3] - now[1]) * 100) : null;
     return '<div class="yc"><svg viewBox="0 0 ' + W + " " + H + '" font-family="Inter Tight, -apple-system, Noto Sans KR, sans-serif">' + g + line(prev, 'stroke="' + K.mute + '" stroke-dasharray="4 3" stroke-width="1.4"') +
       line(now, 'stroke="' + K.up + '" stroke-width="2"') + dots + "</svg>" +
-      '<div class="ivnote">주황 = 지금 · 점선 = 전일' + (s210 != null ? " · 10년−2년 금리차 <b class=\"num " + (s210 >= 0 ? "up" : "dn") + '">' + (s210 > 0 ? "+" : "") + s210 + "bp</b>" + (s210 < 0 ? " (역전)" : "") : "") + "</div></div>" +
+      '<div class="ivnote">실선 = 지금 · 점선 = 전일' + (s210 != null ? " · 10년−2년 금리차 <b class=\"num " + (s210 >= 0 ? "up" : "dn") + '">' + (s210 > 0 ? "+" : "") + s210 + "bp</b>" + (s210 < 0 ? " (역전)" : "") : "") + ((Q("UST2Y") || {}).asof ? " · 2년·5년은 미국 재무부 " + mmdd(Q("UST2Y").asof.replace(/-/g, "")) + " 마감 금리" : "") + "</div></div>" +
       qtable([{ rows: r.map(function (x) { return [x[0], x[1], "y"]; }).concat(cfg("rates_other").map(function (x) { return [x[0], x[1], "y"]; })) }], { noSpark: false });
   }
   function krRates() {
@@ -1149,8 +1257,7 @@
       panel("KRR", "한국 금리", krRates(), { cls: "c3", np: !!(M && M.kr_rates && M.kr_rates.items && M.kr_rates.items.length) }) +
       panel("FX", "환율", qtable([{ rows: cfg("fx") }], { noSpark: true }), { cls: "c3", np: true }) +
       panel("CMDT", "원자재 선물", cmdtyTiles(), { cls: "c8", ex: legend() }) +
-      '<div class="c4 stack">' + panel("BOND", "채권 ETF", qtable([{ rows: cfg("bond_etf") }]), { np: true }) +
-      panel("CRYP", "가상자산", qtable([{ rows: cfg("crypto") }]), { np: true }) + "</div>" +
+      '<div class="c4 stack">' + panel("BOND", "채권 ETF", qtable([{ rows: cfg("bond_etf") }]), { np: true }) + "</div>" +
       panel("COT", "금리 · 원자재 · 통화 선물 미결제약정 · CFTC 주간", cotOI("fx"), { cls: "c12" }) +
       watchPanel(["fx"], "c8") + newsPanel("fx", 14, "NWS", "금리 · 환율 · 원자재 뉴스", "c4") + "</div>";
   }
@@ -1158,19 +1265,53 @@
   // ---------------------------------------------------------------- 머리(명령줄·상태줄·시세 띠)
   function lightText(st) { return st === "open" ? "장중" : st === "pre" ? "장전" : st === "post" ? "시간외" : "마감"; }
   function light(label, sym) { var q = Q(sym), st = (q && q.st) || "closed"; return '<span class="light ' + st + '"><i></i>' + esc(label) + " <b>" + lightText(st) + "</b></span>"; }
+  // 못 받은 종목: 무엇을 · 왜 · 지금 화면엔 무엇이 보이는지
+  function missList() {
+    var out = [], e = (M && M.errors) || {}, k = (M && M.kis && M.kis.errors) || {};
+    Object.keys(e).forEach(function (s) { out.push([s, e[s]]); });
+    Object.keys(k).forEach(function (s) { if (/^K[FN]-/.test(s)) out.push([s, k[s]]); });
+    return out;
+  }
+  function missWhy(r) {
+    r = String(r || "");
+    if (/Yahoo 쉬는 중|429/.test(r)) return "Yahoo가 요청이 많다며 막았어요. 15분 쉬었다 다시 받아요.";
+    if (/Yahoo 다음 차례/.test(r)) return "Yahoo는 몇 분마다만 받아요. 다음 차례를 기다리는 중이에요.";
+    if (/꺼짐/.test(r)) return "관리 › 설정에서 이 출처를 꺼 두었어요.";
+    if (/한투 키 없음/.test(r)) return "한투 앱키가 있어야 받을 수 있어요 (kis.env).";
+    if (/재무부/.test(r)) return "미국 재무부 자료를 받지 못했어요. 15분 뒤 다시 받아요.";
+    if (/야간 값 없음/.test(r)) return "야간장이 막 열렸거나 쉬는 날이라 아직 체결이 없어요.";
+    if (/curl|timed? ?out|resolve/i.test(r)) return "연결이 안 됐어요. 인터넷을 확인해 주세요. 다음 갱신 때 다시 받아요.";
+    if (/한도 초과|초당/.test(r)) return "한투 요청이 몰렸어요. 다음 갱신 때 다시 받아요.";
+    return "출처에서 값을 주지 않았어요. 다음 갱신 때 다시 받아요.";
+  }
+  function openMiss() {
+    var l = missList(); closeDetail();
+    var el = document.createElement("div"); el.id = "iv-dt";
+    el.innerHTML = '<div class="dtb" role="dialog" aria-modal="true"><h3>못 받은 종목 <small>' + l.length + '개</small><button data-x aria-label="닫기">✕</button></h3><div class="in">' +
+      (l.length ? '<ul class="missl">' + l.map(function (x) {
+        var q = Q(x[0]);
+        return "<li><b>" + esc(nm(x[0])) + "</b> <small>" + esc(x[0]) + "</small><p>" + esc(missWhy(x[1])) + '</p><p class="now">지금 화면: ' +
+          (q && q.p != null ? "지난 값 " + (isYield(x[0]) ? q.p.toFixed(3) + "%" : price(x[0])) + (q.t ? " (" + esc(kst(q.t, true)) + " 기준)" : "") : "비어 있음") +
+          '</p><p class="raw">' + esc(x[1]) + "</p></li>";
+      }).join("") + "</ul>" : '<p class="rgw">지금은 모두 받고 있어요.</p>') +
+      '<div class="act"><span class="hint">하루 넘게 못 받은 값은 화면에서 지워요 · Esc 닫기</span></div></div></div>';
+    document.body.appendChild(el);
+    el.addEventListener("click", function (e) { if (e.target === el || e.target.closest("[data-x]")) closeDetail(); });
+  }
+  document.addEventListener("click", function (e) { if (e.target.closest && e.target.closest("[data-miss]")) openMiss(); });
   function statusHtml() {
-    var errs = M && M.errors ? Object.keys(M.errors) : [];
+    var errs = missList();
     var left = Math.max(0, lastFetch() + periodMs() - Date.now());
     var upd = M && M.updated_at ? M.updated_at.slice(11, 19) : "—";
-    var nk = 0, ny = 0, nu = 0, ki = (M && M.kis) || null;
-    if (M && M.quotes) Object.keys(M.quotes).forEach(function (s) { var r = M.quotes[s].src; if (r === "kis") nk++; else if (r === "upbit") nu++; else ny++; });
-    var srcTxt = !M ? "" : ki && ki.on && !ki.error ? '<span title="한투 호출 ' + (ki.calls || 0) + '번">출처 <b style="color:' + K.hi + '">한투 ' + nk + "</b> · 업비트 " + nu + " · 야후 " + ny + "</span>"
+    var nk = 0, ny = 0, nu = 0, nt = 0, ki = (M && M.kis) || null;
+    if (M && M.quotes) Object.keys(M.quotes).forEach(function (s) { var r = M.quotes[s].src; if (r === "kis") nk++; else if (r === "upbit") nu++; else if (r === "ust") nt++; else ny++; });
+    var srcTxt = !M ? "" : ki && ki.on && !ki.error ? '<span title="한투 호출 ' + (ki.calls || 0) + '번">출처 <b style="color:' + K.hi + '">한투 ' + nk + "</b> · 업비트 " + nu + " · 야후 " + ny + (nt ? " · 美재무부 " + nt : "") + "</span>"
       : ki && ki.on && ki.error ? '<span class="err" title="' + esc(ki.error) + '">⚠ 한투 오류 → 야후로 받음 (' + esc(ki.error.slice(0, 40)) + "…)</span>"
       : '<span title="kis.env에 한투 앱키를 넣으면 한투 시세를 먼저 써요">출처 야후 ' + ny + " · 한투 키 없음</span>";
     return light("KRX", "^KS11") + light("NYSE", "^GSPC") + light("선물", "ES=F") + srcTxt +
       '<span>기준 <b class="num" style="color:' + K.ink + '">' + esc(upd) + "</b> KST</span>" +
       (native ? '<span>다음 갱신 <b class="num" id="iv-cd" style="color:' + K.hi + '">' + cd(left) + "</b></span>" : '<span>브라우저 보기 · 앱이 받은 파일을 주기마다 다시 읽어요</span>') +
-      (errs.length ? '<span class="err" title="' + esc(errs.join(", ")) + '">⚠ ' + errs.length + "종목 못 받음</span>" : "") +
+      (errs.length ? '<button class="err miss" data-miss title="누르면 무엇을 왜 못 받았는지 보여요">⚠ ' + errs.length + "종목 못 받음 ›</button>" : "") +
       (lastErr ? '<span class="err">⚠ ' + esc(lastErr) + "</span>" : "") +
       '<span class="sp"></span><span>' + esc((M && M.source) || "") + "</span>" +
       '<button class="rf' + (loading ? " busy" : "") + '" data-rf' + (loading ? " disabled" : "") + '><span class="spin"></span>' + (loading ? "받는 중…" : "↻ 새로고침 (R)") + "</button>";
@@ -1205,17 +1346,18 @@
     var ae = document.activeElement, keep = ae && ae.id && ae.id.indexOf("iv-") === 0 ? { id: ae.id, v: ae.value, s: ae.selectionStart } : null;
     var fk = SUBS.map(function (s) { return '<a href="#invest/' + s[0] + '" class="' + (s[0] === cur ? "on" : "") + '"><b>' + s[2] + "</b>" + esc(s[1]) + "</a>"; }).join("");
     var head = '<div class="cmd"><span class="logo">투자</span><div class="fk">' + fk + "</div>" +
-      '<div class="go"><span>&gt;</span><input id="iv-go" placeholder="이름·티커 → 상세 / 관심 추가  (예: 삼성전자, 엔비디아, 비트코인, GC=F)   1~6 화면 · R 새로고침 · / 입력" autocomplete="off" spellcheck="false"><button data-go>GO</button></div>' +
+      '<div class="go"><span>&gt;</span><input id="iv-go" placeholder="이름·티커 → 상세 / 관심 추가  (예: 삼성전자, 엔비디아, 비트코인, GC=F)   1~7 화면 · R 새로고침 · / 입력" autocomplete="off" spellcheck="false"><button data-go>GO</button></div>' +
       '<span class="clock" id="iv-clock">' + clockHtml() + "</span></div>" +
       '<div class="stat" id="iv-stat">' + statusHtml() + "</div>";
     var body;
     if (!M && cur === "re") body = viewRE();
+    else if (!M && cur === "eco") body = viewECO();
     else if (!M) {
       body = '<div class="pn"><div class="bd"><div class="empty-s" style="padding:50px 10px">' +
         (native ? "시세를 받아오는 중이에요… (처음엔 10~20초 걸려요)" : "아직 받아 둔 시세가 없어요.<br>맥 앱에서 투자 탭을 열거나, 터미널에서 <code>python3 scripts/market.py</code>를 실행하세요.") + "</div></div></div>";
     } else {
-      body = tape() + (cur === "kr" ? viewKR() : cur === "us" ? viewUS() : cur === "fx" ? viewFX() : cur === "cr" ? viewCR() : cur === "re" ? viewRE() : viewAll()) +
-        '<div class="foot">시세는 한국투자증권 Open API(<code>kis.env</code>에 키가 있을 때)를 먼저 쓰고, 가상자산은 업비트(원화), 둘 다에 없는 몇 개(美 2·5년물, 천연가스)는 Yahoo Finance로 3분마다 받아요 · 1분마다 갱신 · 뉴스는 Google 뉴스 · 시황 인포그래픽은 매일 아침 Claude가 만들어 저장한 것이에요. 투자 권유가 아니라 참고용 화면이에요. ' +
+      body = tape() + (cur === "kr" ? viewKR() : cur === "us" ? viewUS() : cur === "fx" ? viewFX() : cur === "cr" ? viewCR() : cur === "re" ? viewRE() : cur === "eco" ? viewECO() : viewAll()) +
+        '<div class="foot">시세는 한국투자증권 Open API(<code>kis.env</code>에 키가 있을 때)를 먼저 쓰고, 가상자산은 업비트(원화), 美 2·5년물은 미국 재무부 일별 금리, 한투에서 못 받은 것은 Yahoo Finance로 3분마다 받아요 · 1분마다 갱신 · 뉴스는 Google 뉴스 · 시황 인포그래픽은 매일 아침 Claude가 만들어 저장한 것이에요. 투자 권유가 아니라 참고용 화면이에요. ' +
         "관심종목은 <code>watchlist.json</code>, 히트맵 종목은 <code>scripts/market.py</code>의 BASKET_KR·BASKET_US에서 바꿀 수 있어요.</div>";
     }
     main.innerHTML = '<div id="iv">' + head + body + "</div>";
@@ -1233,6 +1375,21 @@
   // ---------------------------------------------------------------- 종목 상세
   // 1주·1달은 누를 때만 받아 온다 (5분 동안 다시 받지 않음)
   var chartMem = {};
+  // 한 달 차트: DB에 쌓아 둔 일봉(data/market-bars.js)을 바로 읽어요. 시세 갱신이 도는 중이어도 기다리지 않아요
+  var barsAt = 0;
+  function loadBars(cb) {
+    if (window.MARKET_BARS && Date.now() - barsAt < 30 * 1000) { cb(); return; }
+    var s = document.createElement("script"), fin = function () { s.remove(); cb(); };
+    s.src = "data/market-bars.js?t=" + Date.now();
+    s.onload = function () { barsAt = Date.now(); fin(); }; s.onerror = fin;
+    document.head.appendChild(s);
+  }
+  function monthBars(sym) {
+    var b = (window.MARKET_BARS || {})[sym], q = Q(sym); if (!b || !b.p || b.p.length < 2) return null;
+    var p = b.p.map(function (x) { return x.slice(); }), z = p[p.length - 1], day = function (t) { return new Date(t * 1000 + 324e5).toISOString().slice(0, 10); };
+    if (q && q.p != null && !q.stale && q.t && /\.(KS|KQ)$|^KRW-|^\^K/.test(sym) && day(z[0]) === day(q.t)) { z[4] = q.p; z[2] = Math.max(z[2], q.p); z[3] = Math.min(z[3], q.p); }  // 오늘 봉은 지금 시세로
+    return { kind: "1d", points: p, fresh: Date.now() / 1000 - b.at < 12 * 3600 };
+  }
   var KIND = { "5m": "5분", "30m": "30분", "1h": "1시간", "1d": "일봉" };
   var ctype = "candle";  // 상세 차트 모양: candle(기본) | line
   try { ctype = localStorage.getItem("dailyGallery.chartType") || "candle"; } catch (e) {}
@@ -1266,16 +1423,29 @@
     };
     var key = sym + "|" + rg, mem = chartMem[key];
     if (mem && Date.now() - mem.got < TTL[rg]) { draw(mem.ch); return; }
+    if (rg === "1m") {
+      box.innerHTML = '<p class="rgw">차트 여는 중…</p>'; info.textContent = "";
+      loadBars(function () {
+        if (!still()) return;
+        var b = monthBars(sym);
+        if (b) draw(b);
+        if (!b || (native && !b.fresh)) ask(!!b);
+      });
+      return;
+    }
+    ask();
+    function ask(quiet) {
     if (!native) { if (rg === "1d") dayLine('<span class="mt">캔들은 앱에서만 받아 와요</span>'); else { box.innerHTML = '<p class="rgw">기간 차트는 앱에서만 받아 와요</p>'; info.textContent = ""; } return; }
     var wait = label + (ctype === "candle" ? " 캔들" : " 차트") + " 받아 오는 중…" + (loading ? " (시세 갱신이 끝나면 이어서)" : "");
     if (rg === "1d") dayLine('<span class="mt">' + wait + "</span>");  // 받는 동안 선 차트
-    else { box.innerHTML = '<p class="rgw">' + wait + "</p>"; info.textContent = ""; }
+    else if (!quiet) { box.innerHTML = '<p class="rgw">' + wait + "</p>"; info.textContent = ""; }
     post({ op: "chart", symbol: sym, range: rg }, function (res) {
       if (res && res.ok && res.chart) { chartMem[key] = { got: Date.now(), ch: res.chart }; draw(res.chart); return; }
-      if (!still()) return;
+      if (!still() || quiet) return;
       if (rg === "1d") { dayLine('<span class="mt">캔들 자료가 없어 선으로 보여 줘요</span>'); return; }
       box.innerHTML = '<p class="rgw">' + esc((res && res.error) || "차트를 받지 못했어요") + "</p>";
     });
+    }
   }
   function closeDetail() { var d = document.getElementById("iv-dt"); if (d) d.remove(); }
   function openDetail(sym) {
@@ -1283,7 +1453,7 @@
     closeDetail();
     var w = inWatch(sym), m = mul(sym), y = isYield(sym), d = decOf(sym, q.p * m);
     var kr = /\.(KS|KQ)$/.test(sym);
-    var coin = /^KRW-/.test(sym), fut = /^K[FN]-/.test(sym);
+    var coin = /^KRW-/.test(sym), fut = /^(K[FN]-|UST\dY)/.test(sym);
     var link = kr ? "https://finance.naver.com/item/main.naver?code=" + sym.slice(0, 6) : coin ? "https://upbit.com/exchange?code=CRIX.UPBIT." + sym : "https://finance.yahoo.com/quote/" + encodeURIComponent(sym);
     var f = function (v) { return v == null ? "—" : y ? v.toFixed(3) + "%" : fmt(v * m, d); };
     var el = document.createElement("div"); el.id = "iv-dt";
@@ -1295,7 +1465,7 @@
         return '<button data-ct="' + o[0] + '" class="' + (o[0] === ctype ? "on" : "") + '">' + o[1] + "</button>"; }).join("") +
       '</span><span class="rgi" id="iv-rgi"></span></div><div id="iv-dtc">' + bigChart(sym, 720, 240) + "</div>" +
       "<dl>" + [[q.bn ? "주간 종가" : "전일 종가", f(q.pc)], ["고가", f(q.hi)], ["저가", f(q.lo)], ["거래량", vol(q.vol)], ["52주 최고", f(q.h52)], ["52주 최저", f(q.l52)], ["상태", lightText(q.st)],
-        ["기준 시각", kst(q.t, true) + (q.stale ? " (지난 값)" : "")], ["출처", q.src === "kis" ? "한국투자증권" : q.src === "upbit" ? "업비트" : "Yahoo Finance"],
+        ["기준 시각", kst(q.t, true) + (q.stale ? " (지난 값)" : "")], ["출처", q.src === "kis" ? "한국투자증권" : q.src === "upbit" ? "업비트" : q.src === "ust" ? "미국 재무부 (" + (q.asof || "") + ")" : "Yahoo Finance"],
         ["차트", q.sk === "d" ? "최근 20거래일 (일별)" : "오늘 일중 (5분)"]].map(function (x) { return "<div><dt>" + x[0] + "</dt><dd" + (x[0] === "차트" ? ' id="iv-rgk"' : "") + ">" + esc(x[1]) + "</dd></div>"; }).join("") + "</dl>" +
       '<div class="act">' + (fut ? "" : '<button data-tw class="' + (w ? "on" : "") + '">' + (w ? "★ 관심종목 (빼기)" : "☆ 관심종목에 넣기") + "</button>" +
       '<a href="' + esc(link) + '" target="_blank" rel="noopener">' + (kr ? "네이버 증권 ↗" : coin ? "업비트 ↗" : "Yahoo Finance ↗") + "</a>") + '<span class="hint">Esc 닫기 · 통화 ' + esc(q.cur || "") + "</span></div></div></div>";
@@ -1320,7 +1490,7 @@
   // ---------------------------------------------------------------- 입력
   function runCommand(raw) {
     var t = String(raw || "").trim(); if (!t) return;
-    if (/^[1-5]$/.test(t)) { location.hash = "invest/" + SUBS[+t - 1][0]; return; }
+    if (/^[1-7]$/.test(t)) { location.hash = "invest/" + SUBS[+t - 1][0]; return; }
     if (/^(r|refresh|새로고침)$/i.test(t)) { refresh(true); return; }
     var sym = t.split(/\s+/)[0].toUpperCase();
     var cands = /^\d{6}$/.test(sym) ? [sym + ".KS", sym + ".KQ"] : [sym];
@@ -1415,8 +1585,8 @@
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey || document.getElementById("nm")) return;
-    if (/^[1-6]$/.test(e.key)) { e.preventDefault(); location.hash = "invest/" + SUBS[+e.key - 1][0]; }
-    else if (e.key === "r" || e.key === "R" || e.key === "ㄱ") { e.preventDefault(); if (cur === "re") { if (!reLoading) reCall({ sub: "refresh" }); } else refresh(true); }
+    if (/^[1-7]$/.test(e.key)) { e.preventDefault(); location.hash = "invest/" + SUBS[+e.key - 1][0]; }
+    else if (e.key === "r" || e.key === "R" || e.key === "ㄱ") { e.preventDefault(); if (cur === "re") { if (!reLoading) reCall({ sub: "refresh" }); } else if (cur === "eco") ecoCall("refresh"); else refresh(true); }
     else if (e.key === "/") { e.preventDefault(); var g = document.getElementById("iv-go"); if (g) g.focus(); }
   });
 
@@ -1441,6 +1611,7 @@
     try { localStorage.setItem(LS_SUB, cur); } catch (e) {}
     render();
     if (cur === "re" && !reLoading && Date.now() - reTried > 60000) reLoad();
+    if (cur === "eco" && !ecoBusy && Date.now() - ecoTried > 60000) ecoLoad();
     if (native && !loading && Date.now() - lastFetch() >= periodMs() && Date.now() - lastTry >= 15000) refresh(false);
     if (!native && !lastTry) lastTry = Date.now();
   };
