@@ -986,11 +986,12 @@
     return '<svg viewBox="0 0 ' + W + " " + H + '" font-family="Inter Tight, -apple-system, Noto Sans KR, sans-serif">' + g + "</svg>";
   }
   function ecoLive(c) { var q = c.live && Q(c.live); return q && q.p != null && !q.stale ? q : null; }
-  function ecoFind(k) { var a = String(k).split(":"); return a[0] === "b" ? ECO.cards[+a[1]] : ECO.chapters[+a[1]].items[+a[2]]; }
+  function ecoFind(k) { var a = String(k).split(":"); return ECO.chapters[+a[0]].items[+a[1]]; }
+  function ecoTag(c) { return c.no ? '<i title="『경제지표 9』의 ' + c.no + '번째 지표">핵심 ' + c.no + "</i>" : ""; }
   function ecoCard(c, i) {
-    if (c.empty) return '<div class="eco"><div class="eh"><i>' + c.no + "</i><b>" + esc(c.name) + "</b><small>" + esc(c.about) + '</small></div><div class="empty-s">' + (ecoBusy ? "받는 중…" : "아직 받지 못했어요") + "</div></div>";
+    if (c.empty) return '<div class="eco"><div class="eh">' + ecoTag(c) + "<b>" + esc(c.name) + "</b><small>" + esc(c.about) + '</small></div><div class="empty-s">' + (ecoBusy ? "받는 중…" : "아직 받지 못했어요") + "</div></div>";
     var q = ecoLive(c);
-    return '<div class="eco" data-eco="' + i + '"><div class="eh"><i>' + c.no + "</i><b>" + esc(c.name) + "</b><small>" + esc(c.about) + "</small></div>" +
+    return '<div class="eco" data-eco="' + i + '"><div class="eh">' + ecoTag(c) + "<b>" + esc(c.name) + "</b><small>" + esc(c.about) + "</small></div>" +
       '<div class="ev"><span class="num">' + (c.signed && c.value > 0 ? "+" : "") + ecoNum(q ? q.p : c.value, c.dec) + "</span><small>" + esc(c.unit) + "</small>" + (q ? '<span class="chp num ' + cls(q.chp) + '">' + pct(q.chp) + "</span>" : "") + "</div>" +
       (c.state ? '<div class="es t-' + c.tone + '"><i>' + (TONE[c.tone] || "") + "</i>" + esc(c.state) + "</div>" : '<div class="es">&nbsp;</div>') + ecoSvg(c, 300, 64) +
       '<div class="en">' + (q ? "지금 값 · 월평균 " + ecoNum(c.value, c.dec) + " (" + esc(c.asof) + ")" : esc(c.asof) + " 기준") + (c.note ? String(c.note).split(" · ").map(function (t) { return ' · <span class="nb">' + esc(t) + "</span>"; }).join("") : "") + "</div></div>";
@@ -1011,12 +1012,14 @@
       (native ? ' <button class="re-btn" data-eco-refresh' + (ecoBusy ? " disabled" : "") + ">↻ 다시 받기</button>" : "") + "</div>" +
       (ecoErr ? '<div class="re-warn">' + esc(ecoErr) + "</div>" : "") + (E && E.errors && E.errors.length ? '<div class="re-warn">못 받은 것 · ' + esc(E.errors.slice(0, 3).join(" · ")) + (E.errors.length > 3 ? " 외 " + (E.errors.length - 3) + "개" : "") + " (저장해 둔 값을 보여 줘요)</div>" : "");
     if (!E) return bar + '<section class="pn"><div class="bd"><div class="empty-s" style="padding:40px 10px">' + (native ? "경제지표를 준비하고 있어요…" : "경제지표는 맥 앱에서 받아요.") + "</div></div></section>";
-    var memo = ecoBook !== "nine" && E.chapters;
-    var seg = '<div class="eco-top"><span class="seg">' + [["memo", "경제지표 알고 갑시다"], ["nine", "경제지표 9"]].map(function (o) {
+    var memo = ecoBook !== "nine", nine = [];  // 장 순서 전체 / 『경제지표 9』에 나온 것만
+    E.chapters.forEach(function (c, ci) { c.items.forEach(function (x, i) { if (x.no) nine.push([x.no, ci + ":" + i, x]); }); });
+    nine.sort(function (a, b) { return a[0] - b[0]; });
+    var seg = '<div class="eco-top"><span class="seg">' + [["memo", "전체"], ["nine", "핵심 9"]].map(function (o) {
       return '<button data-eco-book="' + o[0] + '" class="' + ((memo ? "memo" : "nine") === o[0] ? "on" : "") + '">' + o[1] + "</button>"; }).join("") + "</span>" + bar + "</div>";
-    var key = '<div class="ivnote">카드를 누르면 큰 차트와 읽는 법이 나와요 · ● 괜찮음·보통 ▲ 눈여겨볼 것 ■ 조심 · 색 판정은 널리 쓰는 읽는 법을 단순하게 옮긴 참고용이에요</div>';
-    if (!memo) return seg + '<div class="grid">' + panel("E9", "흔들리지 않는 투자를 위한 경제지표 9", '<div class="ecos">' + (E.cards || []).map(function (c, i) { return ecoCard(c, "b:" + i); }).join("") + (E.firms || []).map(ecoFirm).join("") + "</div>" + key, { cls: "c12", ex: "9가지 + 보너스(영업이익)" }) + "</div>";
+    var key = '<div class="ivnote">' + (memo ? "<b>핵심</b> 표시는 『흔들리지 않는 투자를 위한 경제지표 9』의 지표 번호예요 · " : "") + '카드를 누르면 큰 차트와 읽는 법이 나와요 · ● 괜찮음·보통 ▲ 눈여겨볼 것 ■ 조심 · 색 판정은 널리 쓰는 읽는 법을 단순하게 옮긴 참고용이에요</div>';
     var now = '<section class="pn eco-now c12"><div class="bd"><div class="nowc">' + (E.now || []).map(function (n) { return '<span class="es t-' + n[1] + '"><i>' + (TONE[n[1]] || "") + "</i><small>" + esc(n[0]) + "</small>" + esc(n[2]) + "</span>"; }).join("") + "</div><p>" + esc(E.say || "") + "</p></div></section>";
+    if (!memo) return seg + '<div class="grid">' + now + panel("핵심 9", "흔들리지 않는 투자를 위한 경제지표 9", '<div class="ecos">' + nine.map(function (n) { return ecoCard(n[2], n[1]); }).join("") + (E.firms || []).map(ecoFirm).join("") + "</div>" + key, { cls: "c12", ex: "9가지 + 보너스(영업이익)" }) + "</div>";
     return seg + '<div class="grid">' + now + E.chapters.map(function (c, ci) {
       var qs = (c.quotes || []).map(function (g) {
         var cells = g[1].map(function (sym) {
@@ -1031,14 +1034,14 @@
         return '<div><span class="n">' + esc(x.n) + "<small>" + esc(x.h) + '</small></span><i class="fgb"><u class="t-' + x.s[0] + '" style="left:' + Math.max(0, Math.min(100, x.v)) + '%"></u></i><b class="num">' + x.v + '</b><span class="es t-' + x.s[0] + '">' + esc(x.s[1]) + "</span></div>";
       }).join("") + "</div>" + qs;
       var firms = c.no === "10장" && (E.firms || []).length ? '<h4 class="eco-g">실적 (바텀업)</h4><div class="ecos">' + E.firms.map(ecoFirm).join("") + "</div>" : "";
-      return panel(c.no, c.title, '<p class="eco-say">' + esc(c.text) + "</p>" + (c.items.length ? '<div class="ecos">' + c.items.map(function (x, i) { return ecoCard(x, "c:" + ci + ":" + i); }).join("") + "</div>" : "") + qs + firms,
+      return panel(c.no, c.title, '<p class="eco-say">' + esc(c.text) + "</p>" + (c.items.length ? '<div class="ecos">' + c.items.map(function (x, i) { return ecoCard(x, ci + ":" + i); }).join("") + "</div>" : "") + qs + firms,
         { cls: "c12", ex: (c.links || []).map(function (l) { return '<a href="' + esc(l[1]) + '" target="_blank" rel="noopener">' + esc(l[0]) + " ↗</a>"; }).join(" · ") });
     }).join("") + panel("원칙", "변하지 않는 다섯 가지", '<ol class="eco-rule"><li>가격은 오르내리고 사이클은 반복되지만, 기술은 진보하고 경제는 성장한다</li><li>인플레이션은 거의 항상 있다</li><li>반도체 산업의 성장은 이어진다 (전기차·데이터센터·AI)</li><li>정치 이벤트는 반복된다</li><li>미국 증시는 길게 보면 올라왔다</li></ol>' + key, { cls: "c12", ex: "내 메모에서" }) + "</div>";
   }
   function openEco(c) {
     closeDetail();
     var q = ecoLive(c), el = document.createElement("div"); el.id = "iv-dt";
-    el.innerHTML = '<div class="dtb" role="dialog" aria-modal="true"><h3>' + (c.no ? c.no + ". " : "") + esc(c.name) + " <small>" + esc(c.about) + '</small><button data-x aria-label="닫기">✕</button></h3><div class="in">' +
+    el.innerHTML = '<div class="dtb" role="dialog" aria-modal="true"><h3>' + (c.no ? "핵심 " + c.no + " · " : "") + esc(c.name) + " <small>" + esc(c.about) + '</small><button data-x aria-label="닫기">✕</button></h3><div class="in">' +
       '<div><span class="px">' + ecoNum(q ? q.p : c.value, c.dec) + '</span> <span class="ecu">' + esc(c.unit) + '</span></div>' + (c.state ? '<div class="es t-' + c.tone + '"><i>' + (TONE[c.tone] || "") + "</i>" + esc(c.state) + "</div>" : "") + '<div id="iv-dtc">' + ecoSvg(c, 720, 240, true) + "</div>" +
       (c.second ? '<p class="eco-p mt">실선 = ' + esc(c.name) + " · 점선 = " + esc(c.second.name) + "</p>" : "") + '<p class="eco-p"><b>읽는 법</b> ' + esc(c.how) + "</p>" + (c.book ? '<p class="eco-p"><b>책 기준</b> ' + esc(c.book) + "</p>" : "") +
       '<p class="eco-p mt">' + esc(c.asof) + " 기준 · 출처 " + esc(c.src) + (c.note ? " · " + esc(c.note) : "") + "</p></div></div>";

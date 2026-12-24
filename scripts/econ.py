@@ -1,4 +1,5 @@
 """투자 탭 '경제지표' 화면: 하이엠 『흔들리지 않는 투자를 위한 경제지표 9』(9가지 + 보너스 영업이익)와 『경제지표 알고 갑시다』에서 다루는 지표.
+두 책을 『알고 갑시다』 메모의 장 순서 하나로 합쳤다. 9가지는 카드의 no(책의 번호)로 표시하고, 겹치는 수출·실질금리는 9가지 쪽 카드만 쓴다.
 
 출처(키 없이 받음): 한국은행 ECOS(해외 통계 포함) · 미국 재무부 · 미국 노동통계국(BLS) · 연준 · 뉴욕 연은 · 댈러스 연은(dallasfed.py) · CNN 공포·탐욕지수(feargreed.py), 영업이익(추정 포함)만 한투.
 - ECOS는 공개 'sample' 키로 한 번에 10개씩 받는다. keys.env에 ECOS_API_KEY를 넣으면 한 번에 받는다.
@@ -395,14 +396,14 @@ def build(now=None):
     # 5 실질금리
     r = g("real10")
     v, p = pick(r, 0), pick(r, 63)
-    ch = ch5 = round(v - p, 2) if v is not None and p is not None else None
+    ch = round(v - p, 2) if v is not None and p is not None else None
     card(5, "실질금리 (美 10년)", "세계 증시", r, v, "%", "3개월 전보다 %s%%p" % pp(ch) if ch is not None else "",
          *(("mid", "큰 변화 없음") if ch is None or abs(ch) < .15 else ("bad", "오르는 중 — 증시에 부담") if ch > 0 else ("good", "내리는 중 — 증시에 도움")),
-         "물가를 뺀 진짜 금리(물가연동국채). 오르면 주식·금의 매력이 줄고, 내리면 늘어요. 높이보다 방향을 봐요.", "미국 재무부", zero=0, keep=750)
+         "물가를 뺀 진짜 금리(물가연동국채). 오르면 주식·금의 매력이 줄고, 내리면 늘어요. 이자가 없는 금은 특히 그래요. 높이보다 방향을 봐요.", "미국 재무부", zero=0, keep=750)
     # 6 수출금액지수
     ey, sy = yoy(g("exp")), yoy(g("exp_semi"))
     v, p = pick(ey, 0), pick(ey, 3)
-    card(6, "수출금액지수", "한국 증시", ey, v, "% (1년 전 대비)", "지수 %.1f · 반도체 %s%%" % (g("exp")[-1][1], pp(pick(sy, 0), 1)) if sy else "",
+    card(6, "韓 수출 (수출금액지수)", "한국 증시", ey, v, "% (1년 전 대비)", "지수 %.1f · 반도체 %s%%" % (g("exp")[-1][1], pp(pick(sy, 0), 1)) if sy else "",
          *(("mid", "") if v is None else ("bad", "수출 감소 중") if v < 0 else ("good", "늘고 있고 더 빨라지는 중") if p is None or v >= p else ("warn", "늘지만 속도는 느려지는 중")),
          "한국 증시는 수출, 특히 반도체를 따라가요. 증가율이 꺾이는 때를 눈여겨봐요.", "한국은행", dec=1, zero=0, second={"name": "반도체", "pts": [x for _t, x in sy[-len(ey):]]} if len(sy) >= len(ey) else None)
     # 7 건축허가
@@ -446,6 +447,10 @@ def build(now=None):
     def chapter(no, title, text, links=None, quotes=None):
         chapters.append({"no": no, "title": title, "text": text, "items": [], "links": links or [], "quotes": quotes or []})
         return chapters[-1]["items"]
+
+    def core9(to, *nos):
+        """'핵심 9' 카드를 이 장에 넣는다 (no = 책의 번호, 화면의 '핵심 9' 버튼이 이 번호로 모은다)"""
+        to.extend(x for n_ in nos for x in cards if x["no"] == n_)
 
     def tile(to, name, rows, unit, how, src, dec=1, back=1, bname="직전", signed=False, state=None, note=None, **kw):
         """작은 카드 하나. state = (색, 말), 없으면 직전 대비"""
@@ -497,8 +502,7 @@ def build(now=None):
         v, p = pick(r, 0), pick(r, 1)
         tile(it, nm, r, "%", "1년 전 같은 분기와 비교한 실질 성장률. 숫자보다 1년 뒤에도 이어질지가 중요해요.", kb, signed=True, bname="앞 분기",
              state=None if v is None or p is None else ("bad", "마이너스 성장") if v < 0 else ("good", "빨라지는 중") if v > p + .1 else ("warn", "느려지는 중") if v < p - .1 else ("mid", "비슷한 속도"))
-    tile(it, "韓 수출", ey, "%", "수출금액지수, 1년 전 대비. 한국 경제와 증시의 엔진이에요.", kb, signed=True, bname="앞 달", note="반도체 %s%%" % pp(pick(sy, 0), 0) if sy else None,
-         state=None if not ey else ("good", "늘고 있음") if ey[-1][1] > 0 else ("bad", "줄고 있음"))
+    core9(it, 6)
     for nm, r in (("美 성장률 + 물가", fu), ("韓 성장률 + 물가", fk)):
         rr = [(t, a) for t, a, _b in r]
         b = r[-1][2] if r else None
@@ -515,6 +519,7 @@ def build(now=None):
     v = pick(ig, 0)
     tile(it, "세계 실물경기 (해운 운임)", ig, "%", "철광석·석탄·곡물을 나르는 벌크선 운임으로 본 세계 원자재 수요예요. 평소 추세보다 몇 % 높은지로 나와요. 한국처럼 수출로 먹고사는 나라에 중요해요.", dal, dec=0, signed=True, bname="앞 달",
          state=None if v is None else ("good", "평소보다 활발") if v > 15 else ("warn", "평소보다 부진") if v < -15 else ("mid", "평소 수준"))
+    core9(it, 9, 7, 8)
     # 4장
     it = chapter("4장", "통화·금융", "연준의 세 가지 무기는 기준금리, 연준 자산(풀면 QE·줄이면 QT), 그리고 점도표처럼 앞으로의 금리를 미리 알려 주는 포워드 가이던스예요. 돈이 풀리면 M2가 늘어 소비와 투자가 살아나지만, 지나치면 물가가 올라요.",
                  links=[["연준 점도표·회의 일정", "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"]])
@@ -522,16 +527,16 @@ def build(now=None):
         ph = phase(g(s_))
         tile(it, nm, g(s_), "%", "인상이 이어지는 동안은 주식 비중을 줄이는 쪽으로 활용해요(11장)." + (" 목표 범위의 가운데 값이에요." if s_ == "rate_us" else ""), kb, dec=2, back=12, bname="1년 전",
              state=(ph[0], ph[1] + (" (%s에 움직임)" % ph[2] if ph[2] else "")))
+    core9(it, 2, 1)
     so = g("soma")
     v, p = pick(so, 0), pick(so, 13)
     tile(it, "연준 보유 자산", so, "조 달러", "연준이 들고 있는 국채와 주택담보증권. 늘면 돈을 푸는 것(QE), 줄면 거둬들이는 것(QT)이에요.", "뉴욕 연은", dec=2, back=13, bname="3개월 전",
          state=None if v is None or p is None else ("good", "늘어나는 중 (돈 풀기)") if v - p > .02 else ("warn", "줄어드는 중 (QT)") if v - p < -.02 else ("mid", "거의 그대로"))
     for nm, r, sr in (("美 통화량 M2", yoy(g("m2_us")), "미국 연준"), ("韓 통화량 M2", yoy(g("m2_kr")), kb)):
         tile(it, nm, r, "%", "시중에 도는 돈이 1년 전보다 얼마나 늘었는지. 너무 빠르면 물가 압력이 돼요.", sr, signed=True, bname="앞 달")
-    r = g("real10")
-    tile(it, "실질금리 (美 10년)", r, "%", "물가를 뺀 진짜 금리. 내려가면 이자 없는 금을 들고 있는 부담이 줄어 금 수요가 늘어요.", "미국 재무부", dec=2, back=63, bname="3개월 전", keep=750,
-         state=None if ch5 is None else ("mid", "큰 변화 없음") if abs(ch5) < .15 else ("warn", "오르는 중 (금에 불리)") if ch5 > 0 else ("good", "내리는 중 (금에 유리)"))
+    core9(it, 5)
     tile(it, "금", g("gold"), "달러", "실질금리와 반대로 움직이는 편이에요. 큰 숫자는 지금 값, 그래프는 월평균이에요.", "한국은행(월평균) · 지금 값은 한투", dec=0, back=12, bname="1년 전", live="GC=F")
+    core9(it, 3)
     hk = [(t, round((x / dict(g("house_kr"))[p_] - 1) * 100, 1)) for t, x in g("house_kr") for p_ in ["%d%s" % (int(t[:4]) - 1, t[4:])] if p_ in dict(g("house_kr"))]
     v = pick(hk, 0)
     tile(it, "韓 실질 집값", hk, "%", "물가 상승분을 뺀 전국 집값이 1년 전보다 얼마나 변했는지. 0보다 낮으면 집값이 물가를 못 따라간 거예요. 나라끼리 비교하려고 만든 자료라 석 달쯤 늦어요.", "댈러스 연은 국제 주택가격 DB", signed=True, bname="앞 분기",
@@ -572,6 +577,7 @@ def build(now=None):
                       ("美 근원 PCE", "pce_core", "식품과 에너지를 뺀 PCE. 연준이 금리를 정할 때 가장 눈여겨보는 물가예요.")):
         tile(it, nm, g(s_), "%", h, "미국 상무부 · 댈러스 연은 집계", bname="앞 달", line=2.5, state=zone(pick(g(s_), 0)))
     tile(it, "美 절사평균 PCE", g("pce_trim"), "%", "품목 가운데 너무 많이 오르거나 내린 것을 빼고 낸 PCE. 한두 품목에 흔들리지 않는 물가의 큰 줄기를 봐요.", dal, bname="앞 달", line=2.5, state=zone(pick(g("pce_trim"), 0)))
+    core9(it, 4)
     sh, wt = g("shale"), pick(g("wti"), 0)
     v = pick(sh, 0)
     tile(it, "셰일 손익분기 유가", sh, "달러", "미국 셰일 업체가 새 유정을 팔아 남기려면 필요한 WTI 유가(업체 설문 평균). 유가가 이보다 낮으면 새로 파지 않아 공급이 줄고, 유가의 바닥 역할을 하는 편이에요.", dal + " 에너지 설문 (해마다 1분기)", dec=0, bname="작년",
@@ -621,7 +627,7 @@ def build(now=None):
     dn = [n_ for n_, x in (("미국", pu), ("한국", pk)) if x[1] == "인하기"]
     say = ("·".join(up) + "이 금리를 올리는 중이에요. 메모의 원칙은 '인상이 진행될 때는 주식 노출을 줄인다'예요. 연금 계좌를 볼 때도 같이 떠올려 보세요." if up else
            "·".join(dn) + "이 금리를 내리는 중이에요. 메모의 '인상기에는 주식 노출을 줄인다'는 원칙이 적용되는 때는 아니에요." if dn else "미국과 한국 모두 최근 6개월 금리를 움직이지 않았어요.")
-    return {"ok": True, "cards": cards, "firms": firms, "chapters": chapters, "now": now_, "say": say, "errors": errs, "at": at, "next": nxt, "count": n, "key": bool(ecos_key())}
+    return {"ok": True, "firms": firms, "chapters": chapters, "now": now_, "say": say, "errors": errs, "at": at, "next": nxt, "count": n, "key": bool(ecos_key())}
 
 
 def write(data):
@@ -642,11 +648,9 @@ def handle(req):
 
 if __name__ == "__main__":
     r = handle({"sub": "refresh" if "--force" in sys.argv else "view"})["data"]
-    for x in r["cards"]:
-        print(x["no"], x["name"], x.get("value"), x.get("unit"), x.get("asof"), "|", x.get("state"), "|", x.get("note"))
     for c in r["chapters"]:
         print("==", c["no"], c["title"])
         for x in c["items"]:
-            print("  ", x["name"], x.get("value"), x.get("unit"), x.get("asof"), "|", x.get("state"), "|", x.get("note"))
+            print("  ", "[핵심 %s]" % x["no"] if x["no"] else "", x["name"], x.get("value"), x.get("unit"), x.get("asof"), "|", x.get("state"), "|", x.get("note"))
     print(r["now"], r["say"])
     print("못 받은 것:", r["errors"] or "없음")

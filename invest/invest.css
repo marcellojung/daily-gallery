@@ -399,6 +399,7 @@ body.iv-on .bar { max-width: 1440px; }
 #iv .eco[data-eco]:hover { border-color: var(--ln2); }
 #iv .eco .eh { display: flex; align-items: baseline; gap: 7px; }
 #iv .eco .eh i { font: 700 12px var(--num); color: var(--v-mute); }
+#iv .eco .eh i[title] { font: 500 11px "Noto Sans KR", sans-serif; color: var(--v-up); border: 1px solid rgba(var(--v-up-rgb), .4); border-radius: 999px; padding: 1px 7px; white-space: nowrap; flex: none; }
 #iv .eco .eh b { font-size: 14px; color: var(--hi); }
 #iv .eco .eh small { margin-left: auto; font-size: 11.5px; color: var(--v-mute); white-space: nowrap; }
 #iv .eco .ev { display: flex; align-items: baseline; gap: 5px; margin-top: 4px; flex-wrap: wrap; }
