@@ -5,7 +5,7 @@
   var view = $("view");
   var data = {};            // 받은 자료: market, feed, bodies, notes, news, news-<날짜>, briefs, brief-<날짜>
   var saved = false;        // 인터넷이 안 돼서 저장해 둔 자료를 보고 있는지
-  var ui = { filter: "new", ch: "", q: "", shown: 30, scroll: {}, find: "" };
+  var ui = { filter: "new", ch: "", q: "", shown: 30, scroll: {}, find: "", topic: "", typed: "" };
   var route = "";
 
   // ------------------------------------------------------------ 도우미
@@ -374,10 +374,14 @@
       }).join("") + "</div>";
     };
     var search = '<div class="find topic"><input id="news-q" maxlength="80" type="search" aria-label="뉴스 주제" placeholder="지난 호까지 주제 검색" value="' +
-      esc(ui.topic || "") + '"><button type="button" id="news-go">검색</button></div>';
+      esc(ui.typed) + '"><button type="button" id="news-go">검색</button></div>';
+    var put = function (html) {  // 치는 중이면 검색창은 그대로 두고 아래만
+      var q = $("news-q");
+      if (q && q === document.activeElement) $("news-body").innerHTML = html; else view.innerHTML = search + '<div id="news-body">' + html + "</div>";
+    };
     if (ui.topic) {
-      view.innerHTML = search + '<button type="button" class="more" id="news-close">지면으로 돌아가기</button>' +
-        '<div id="news-results" role="status">지난 호를 검색하고 있어요…</div>';
+      put('<button type="button" class="more" id="news-close">지면으로 돌아가기</button>' +
+        '<div id="news-results" role="status">지난 호를 검색하고 있어요…</div>');
       var target = $("news-results");
       Promise.all(dates.map(function (date) {
         if (date === data.news.date) return data.news;
@@ -406,7 +410,7 @@
         return '<a class="art"' + out(a.url) + ">" + esc(a.title) + ' <span class="meta">' + esc(a.source) + "</span></a>";
       }).join("") + "</details>";
     }).join("") + "</div>";
-    view.innerHTML = search + h;
+    put(h);
   }
 
   // ------------------------------------------------------------ 요약
@@ -570,8 +574,9 @@
   view.addEventListener("click", function (e) {
     var b = e.target.closest("button"); if (!b) return;
     if (b.id === "news-go" || b.id === "news-close") {
-      ui.topic = b.id === "news-close" ? "" : $("news-q").value.trim();
-      redraw(); return;
+      ui.typed = b.id === "news-close" ? "" : $("news-q").value;
+      ui.topic = ui.typed.trim();
+      $("news-q").blur(); redraw(); return;
     }
     if (b.dataset.jump) { var t = $(b.dataset.jump); if (t) scrollTo({ top: t.getBoundingClientRect().top + scrollY - $("top").offsetHeight - 4, behavior: "smooth" }); }
     else if (b.dataset.filter) { ui.filter = b.dataset.filter; ui.shown = 30; feed(); }
@@ -592,6 +597,7 @@
   });
   view.addEventListener("input", function (e) {
     if (e.target.id === "find") { ui.find = e.target.value; $("hits").innerHTML = hits(); return; }
+    if (e.target.id === "news-q") { ui.typed = e.target.value; return; }
     if (e.target.id === "q") ui.q = e.target.value; else if (e.target.id === "ch") ui.ch = e.target.value; else return;
     ui.shown = 30; $("posts").innerHTML = posts();
   });
