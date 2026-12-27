@@ -382,6 +382,13 @@ def leave_op(con, req):
     if not LEAVE_ID_RE.match(did):
         raise ValueError("알 수 없는 항목이에요: %s" % did[:40])
     data = req.get("data")
+    if isinstance(req.get("patch"), dict):  # 폰에서 체크한 것: 지금 내용에 바뀐 값만 합친다
+        row = con.execute("SELECT data FROM leave_docs WHERE id = ?", (did,)).fetchone()
+        if not row:
+            raise ValueError("없는 할 일이에요")
+        old = json.loads(row["data"])
+        data = dict(old, **req["patch"])
+        data["_t"] = max(int(now_kst().timestamp() * 1000), int(old.get("_t") or 0) + 1)  # 화면은 _t가 큰 쪽을 쓴다
     if not isinstance(data, dict):
         raise ValueError("내용이 비어 있어요")
     raw = json.dumps(data, ensure_ascii=False)
