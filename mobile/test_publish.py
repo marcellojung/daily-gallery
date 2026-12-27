@@ -118,6 +118,16 @@ class PublishTest(unittest.TestCase):
             run.return_value = (0, '{"ok":false,"error":"이미 관심종목에 있어요"}', "")
             self.assertEqual(inbox.OPS["watch-add"]({"market": "us", "symbol": "NVDA"}), "")
 
+    def test_note_reminder(self):
+        row = {"text": "다음 주 확인", "remind_on": "2027-01-04", "notified_on": "2027-01-04"}
+        with mock.patch.object(publish, "load_js", return_value=[row]):
+            item = publish.notes()["items"][0]
+            self.assertEqual(item["remind_on"], row["remind_on"])
+            self.assertNotIn("notified_on", item)
+        with mock.patch.object(inbox, "run", return_value=(0, '{"ok":true}', "")) as run:
+            self.assertEqual(inbox.do_note(row), "")
+            self.assertEqual(run.call_args[0][2]["remind_on"], row["remind_on"])
+
     def test_only_expected_names(self):
         for name in publish.payloads():
             self.assertRegex(name, r"^(market|feed|bodies|notes|names|news|briefs|(news|brief)-\d{4}-\d{2}-\d{2})$")

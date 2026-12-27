@@ -186,12 +186,26 @@
       panel("RET", "수익률 비교", legend(s2) + (n2 < 2 ? '<div class="empty-s">두 달째 기록부터 코스피·S&P500과 비교해 드려요</div>' : chart(lb.slice(0, n2), s2, 500, 260, function (v) { return (v < -.05 ? "−" : "") + Math.abs(v).toFixed(1) + "%"; }, 1)) + (D.bench_err ? '<div class="ivnote">' + esc(D.bench_err) + "</div>" : ""), { cls: "c5", ex: ml(a, 1) + " = 0%" });
   }
 
+  function pendingIncome() {
+    var dates = new Set(D.months.map(function (m) { return m.ym; }).concat(Object.keys(D.extra || {})));
+    var rows = Array.from(dates).sort().reverse().map(function (ym) {
+      var x = D.extra[ym] || {}, missing = [];
+      if (x.realized == null) missing.push("실현손익");
+      if (x.dividend == null) missing.push("배당");
+      if (ym > D.now || !missing.length) return "";
+      return '<button class="pf-b" data-pf-review="' + esc(ym) + '">' + ml(ym, 1) + ' · ' + missing.join("·") + '</button>';
+    }).filter(Boolean);
+    if (!rows.length) return "";
+    return '<details class="pf-review"><summary>입력 확인이 필요한 달 ' + rows.length + '개 · 미확인 금액은 0원으로 임시 계산해요</summary>' +
+      '<div class="pf-row">' + rows.join("") + '</div></details>';
+  }
+
   function forms() {
     var x = (D.extra || {})[sel] || {}, g = goal(sel), p = D.plan || {}, m = month(sel) || D.months[D.months.length - 1];
     var f1 = '<div class="pf-form">' + inp("goal", "이 달 목표 평가금액", g ? comma(g.value) : "", { money: 1, u: "원", h: g ? (g.src === "auto" ? "자동으로 만든 값" : "직접 고친 값") : "" }) +
-      inp("real", "실현손익", x.realized ? comma(x.realized) : "", { money: 1, u: "원", ph: "팔아서 번 돈 (손실은 −)", h: "세금·수수료 뺀 값" }) + inp("div", "배당", x.dividend ? comma(x.dividend) : "", { money: 1, u: "원", ph: "받은 배당" }) +
+      inp("real", "실현손익", comma(x.realized), { money: 1, u: "원", ph: "팔아서 번 돈 (손실은 −)", h: "세금·수수료 뺀 값" }) + inp("div", "배당", comma(x.dividend), { money: 1, u: "원", ph: "받은 배당" }) +
       inp("memo", "메모", x.memo || "", { wide: 1, ph: "이 달의 매매 이유, 배운 점" }) + '<div class="pf-row end">' + btn("month", busy === "month" ? "저장하는 중…" : ml(sel) + " 저장", true) + "</div></div>" +
-      '<div class="ivnote">실현손익과 배당은 엑셀에 없어서 직접 적어야 해요. 증권사 앱의 월별 실현손익 화면에서 볼 수 있어요. 지난달 것도 위의 ‹ 버튼으로 달을 바꿔 적을 수 있어요. 빼먹으면 판 이익만큼 수익률이 낮게 나와요.</div>';
+      '<div class="ivnote">실현손익과 배당은 엑셀에 없어요. 금액이 없음을 확인했다면 0을 적고, 아직 모르면 비워 두세요. 예전 기록의 0원은 다시 확인해 주세요.</div>';
     var f2 = '<div class="pf-form">' + inp("gfrom", "시작 달", p.from || (m ? m.ym : D.now), { type: "month", ph: "2026-12" }) + inp("gto", "목표 달", p.to || add(D.now, 12), { type: "month", ph: "2027-12" }) +
       inp("gstart", "시작 금액", comma(p.start != null ? p.start : m ? m.value : ""), { money: 1, u: "원" }) + inp("gdep", "매달 넣을 돈", comma(p.deposit != null ? p.deposit : ""), { money: 1, u: "원", ph: "예: 500,000" }) +
       inp("grate", "기대 연 수익률", p.rate != null ? p.rate : "", { u: "%", ph: "예: 7" }) + '<div class="pf-row end">' + (D.goals.length ? btn("goals-clear", "목표 지우기") : "") + btn("goals", D.goals.length ? "다시 만들기" : "달마다 목표 만들기", true) + "</div></div>" +
@@ -201,11 +215,12 @@
 
   function table() {
     var ys = {}, list; D.months.forEach(function (m) { ys[m.ym] = 1; }); D.goals.forEach(function (g) { if (g.ym <= add(D.now, 2)) ys[g.ym] = 1; }); D.earn.forEach(function (e) { ys[e.ym] = 1; });
+    Object.keys(D.extra || {}).forEach(function (y) { ys[y] = 1; });
     list = Object.keys(ys).sort().reverse();
     return panel("MON", "월별 기록", '<div class="pf-scr"><table class="q pf-m"><tr><th>달</th><th>평가금액</th><th>목표</th><th>달성률</th><th>원금</th><th>실현손익</th><th>배당</th><th>이 달 손익</th><th>수익률</th><th>코스피</th><th>S&P500</th><th class="l">메모</th></tr>' + list.map(function (y) {
       var m = month(y), g = goal(y), x = (D.extra || {})[y] || {}, a = m && g && g.value ? m.value / g.value * 100 : null, c = function (v) { return '<td class="num ' + (v == null ? "" : cls(v)) + '">' + pct(v) + "</td>"; };
       return '<tr data-pf-ym="' + y + '" class="' + (y === sel ? "on" : "") + (m ? "" : " stale") + '"><td>' + ml(y, 1) + "</td><td class=\"num n\">" + (m ? won(m.value) : "—") + '</td><td class="num">' + (g ? won(g.value) + (g.src === "manual" ? "<small>직접</small>" : "") : "—") +
-        '</td><td class="num">' + (a == null ? "—" : a.toFixed(0) + "%" + (a >= 100 ? " ✓" : "")) + '</td><td class="num">' + (m ? won(m.principal) : "—") + '</td><td class="num">' + (x.realized ? won(x.realized, 1) : "—") + '</td><td class="num">' + (x.dividend ? won(x.dividend) : "—") +
+        '</td><td class="num">' + (a == null ? "—" : a.toFixed(0) + "%" + (a >= 100 ? " ✓" : "")) + '</td><td class="num">' + (m ? won(m.principal) : "—") + '</td><td class="num">' + (x.realized != null ? won(x.realized, 1) : (m || D.extra[y] ? "미확인" : "—")) + '</td><td class="num">' + (x.dividend != null ? won(x.dividend) : (m || D.extra[y] ? "미확인" : "—")) +
         '</td><td class="num ' + (m && m.profit != null ? cls(m.profit) : "") + '">' + (m && m.profit != null ? won(m.profit, 1) : "—") + "</td>" + c(m ? m.ret : null) + c(m ? m.ksm : null) + c(m ? m.spm : null) + '<td class="l memo" title="' + esc(x.memo || "") + '">' + esc(x.memo || "") + "</td></tr>";
     }).join("") + "</table></div>", { cls: "c12", ex: "달을 누르면 위 내용이 그 달로 바뀌어요" });
   }
@@ -240,7 +255,7 @@
     var top = '<div class="eco-top pf-top"><span class="seg"><button data-pf="prev" aria-label="앞 달">‹</button><button class="on">' + ml(sel, 1) + '</button><button data-pf="next" aria-label="다음 달"' + (sel >= D.now ? " disabled" : "") + ">›</button></span>" +
       '<div class="pf-row end">' + btn("hide", hide ? "금액 보이기" : "금액 가리기") + (has ? btn("open", "엑셀 올리기", true) : "") + "</div>" + w + "</div>";
     if (!has) return top + '<div class="grid">' + upPanel() + panel("HOW", "이렇게 써요", '<ol class="eco-rule"><li>한 달에 한 번 뱅크샐러드 엑셀을 올려요. 같은 달에 다시 올리면 값이 새로 고쳐져요.</li><li>판 이익(실현손익)과 배당을 적어요.</li><li>목표를 정하면 달마다 얼마나 왔는지, 코스피·S&P500보다 나은지 보여 줘요.</li></ol><div class="ivnote">기록은 이 맥의 <code>data/gallery.db</code>에만 저장돼요.</div>', { cls: "c12" }) + holds() + "</div>";
-    return top + (open || up ? '<div class="grid pf-up">' + upPanel() + "</div>" : "") + cards() + '<div class="grid">' + earnPanel() + charts() + (window.NetWorthView ? window.NetWorthView.html(ctx()) : "") + forms() + table() + holds() + "</div>" +
+    return top + pendingIncome() + (open || up ? '<div class="grid pf-up">' + upPanel() + "</div>" : "") + cards() + '<div class="grid">' + earnPanel() + charts() + (window.NetWorthView ? window.NetWorthView.html(ctx()) : "") + forms() + table() + holds() + "</div>" +
       '<div class="foot">번 돈 = 실현손익 + 배당 · 이 달 손익 = 평가손익 변화 + 실현손익 + 배당 · 월 수익률 = 이 달 손익 ÷ (지난 평가금액 + 더 넣은 돈의 절반) · 증권사에 넣어 두고 투자하지 않은 예수금은 엑셀의 투자현황에 없으면 빠져요(직접 넣기로 더할 수 있어요) · 기록은 이 맥의 <code>data/gallery.db</code>에만 저장돼요</div>';
   }
 
@@ -300,6 +315,14 @@
     if (k) return;
     x = e.target.closest("[data-pf-del]");
     if (x) { if (confirm2(x, "뺄까요?")) { var s = x.getAttribute("data-pf-del"), c = s.indexOf("|"); act("hold-del", { ym: sel, broker: s.slice(0, c), name: s.slice(c + 1) }, "이 달 기록에서 뺐어요"); } return; }
+    x = e.target.closest("[data-pf-review]");
+    if (x && !busy) {
+      var ym = x.dataset.pfReview;
+      if (sel !== ym) { sel = ym; clean = true; paint(); }
+      var field = document.getElementById(val("real") === "" ? "pf-real" : "pf-div");
+      field.focus(); field.scrollIntoView({ block: "center" });
+      return;
+    }
     x = e.target.closest("[data-pf-ym]");
     if (x) { sel = x.getAttribute("data-pf-ym"); clean = true; paint(); }
   });

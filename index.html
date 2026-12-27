@@ -201,6 +201,11 @@
   .nm textarea { width: 100%; min-height: 120px; resize: vertical; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
                  font: inherit; font-size: 15px; background: var(--bg); color: var(--ink); }
   .nm textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .nm-when { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:13px; }
+  .nm-when input { background:var(--panel); color:var(--ink); border:1px solid var(--line); border-radius:8px; padding:6px; font:inherit; }
+  .nm-when small { color:var(--muted); font-size:12px; }
+  .note .reminder { color:var(--muted); font-size:12px; margin-bottom:4px; }
+  .note .due { color:var(--accent); font-weight:700; }
   .nm-f { display: flex; align-items: center; gap: 8px; }
   .nm-f .hint { margin-right: auto; color: var(--muted); font-size: 12px; }
   .btn { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 999px; padding: 7px 16px; font: inherit; font-size: 14px; cursor: pointer; }
@@ -281,7 +286,8 @@
 <script src="invest/movecalc-core.js?v=3"></script>
 <script src="invest/movecalc.js?v=4"></script>
 <script src="data/newsstand-index.js" onerror="this.remove()"></script>
-<script src="newsstand/newsstand.js?v=4"></script>
+<script src="newsstand/topics.js"></script>
+<script src="newsstand/newsstand.js?v=5"></script>
 <script>
 (function () {
   var G = window.GALLERY || { infographics: [], videos: [], fetch_status: null, built_at: "" };
@@ -337,6 +343,23 @@
     var d = new Date(Date.now() + 9 * 3600 * 1000); // 한국시간
     return d.toISOString().slice(0, 19) + "+09:00";
   }
+  function isDue(n) { return n.status !== "done" && n.remind_on && n.remind_on <= nowIso().slice(0,10); }
+  function updateDue() {
+    var count = notes.filter(isDue).length;
+    var tab = document.querySelector('nav [data-tab="ideas"]');
+    tab.textContent = "내 아이디어" + (count ? " · " + count : "");
+    return count;
+  }
+  var lastDay = nowIso().slice(0, 10);
+  function checkDay() {
+    var day = nowIso().slice(0, 10);
+    if (lastDay === day) return;
+    lastDay = day;
+    updateDue();
+    if (location.hash.startsWith("#ideas") && !modal) renderIdeas();
+  }
+  setInterval(checkDay, 60000);
+  window.addEventListener("focus", checkDay);
   function noteCall(payload, cb) {
     if (native) {
       var req = ++noteReq; notePending[req] = cb;
@@ -347,15 +370,15 @@
     var res = { ok: true };
     if (payload.op === "add") {
       var n = { id: "l" + Date.now(), created_at: nowIso(), updated_at: nowIso(), text: payload.text, source_type: payload.source_type || "free",
-                source_id: payload.source_id || "", source_title: payload.source_title || "", source_url: payload.source_url || "", quote: payload.quote || "", status: "open" };
+                source_id: payload.source_id || "", source_title: payload.source_title || "", source_url: payload.source_url || "", quote: payload.quote || "", remind_on: payload.remind_on || "", status: "open" };
       notes.unshift(n); res.note = n;
     } else {
       var i = notes.findIndex(function (x) { return String(x.id) === String(payload.id); });
       if (i < 0) res = { ok: false, error: "없는 아이디어예요" };
       else if (payload.op === "delete") { notes.splice(i, 1); res.deleted = payload.id; }
-      else { if ("text" in payload) notes[i].text = payload.text; if (payload.status) notes[i].status = payload.status; notes[i].updated_at = nowIso(); res.note = notes[i]; }
+      else { if ("remind_on" in payload) notes[i].remind_on = payload.remind_on; if ("text" in payload) notes[i].text = payload.text; if (payload.status) notes[i].status = payload.status; notes[i].updated_at = nowIso(); res.note = notes[i]; }
     }
-    saveLocalNotes();
+    saveLocalNotes(); updateDue();
     setTimeout(function () { cb(res); }, 0);
   }
   window.onNoteSaved = function (req, res) {
@@ -368,7 +391,7 @@
       }
       if (res.deleted != null) notes = notes.filter(function (x) { return String(x.id) !== String(res.deleted); });
     }
-    cb(res || { ok: false });
+    updateDue(); cb(res || { ok: false });
   };
   function notesFor(type, id) { return notes.filter(function (n) { return n.source_type === type && n.source_id === id; }); }
   function isBlogId(id) { return /^nb-/.test(String(id || "")); }
@@ -423,6 +446,9 @@
       (srcLabel(c) ? '<div class="nm-src">출처 <b>' + esc(srcLabel(c)) + "</b>" + (editing ? "" : '<button type="button" data-nm="nosrc">출처 빼기</button>') + "</div>" : "") +
       (c.quote ? "<blockquote>" + esc(c.quote) + "</blockquote>" : "") +
       '<textarea placeholder="떠오른 생각, 확인해 볼 것, 관련 종목…">' + esc(editing ? editNote.text : "") + "</textarea>" +
+      '<div class="nm-when"><label for="note-date">다시 볼 날</label><input type="date" id="note-date" value="' + esc(c.remind_on || "") + '">' +
+      '<button type="button" class="btn" data-nm="clear-date">해제</button><small>' +
+      (native ? "예약 실행 시 오전 8시 이후 한 번 알려요." : "날짜가 되면 내 아이디어에 표시해요.") + '</small></div>' +
       '<div class="err" hidden></div>' +
       '<div class="nm-f"><span class="hint">⌘Enter 저장 · Esc 닫기</span><button type="button" class="btn" data-nm="close">취소</button><button type="button" class="btn primary" data-nm="save">저장</button></div></div>';
     document.body.appendChild(back);
@@ -434,6 +460,7 @@
       var b = e.target.closest("[data-nm]"); if (!b) return;
       var a = b.getAttribute("data-nm");
       if (a === "close") closeNoteModal();
+      else if (a === "clear-date") back.querySelector("#note-date").value = "";
       else if (a === "nosrc") { modal.ctx = { source_type: "free", source_id: "", source_title: "", source_url: "", quote: modal.ctx.quote }; var sEl = back.querySelector(".nm-src"); if (sEl) sEl.remove(); ta.focus(); }
       else if (a === "save") submitNote();
     });
@@ -450,6 +477,9 @@
     btn.disabled = true; btn.textContent = "저장 중…";
     var payload = m.edit ? { op: "update", id: m.edit.id, text: text }
       : { op: "add", text: text, source_type: m.ctx.source_type, source_id: m.ctx.source_id, source_title: m.ctx.source_title, source_url: m.ctx.source_url, quote: m.ctx.quote };
+    var when = m.el.querySelector("#note-date");
+    if (!when.reportValidity()) { btn.disabled = false; btn.textContent = "저장"; return; }
+    payload.remind_on = when.value;
     noteCall(payload, function (res) {
       if (!res.ok) { btn.disabled = false; btn.textContent = "저장"; err.hidden = false; err.textContent = "저장하지 못했어요: " + (res.error || "알 수 없는 오류"); return; }
       closeNoteModal();
@@ -861,6 +891,7 @@
     if (filterType !== undefined) { state.nSrc = filterType ? "one" : "all"; state.nOne = filterType ? [filterType, filterId] : null; }
     var q = (state.ideaQ || "").toLowerCase(), st = state.nStatus || "all", src = state.nSrc || "all";
     var shown = notes.filter(function (n) {
+      if (st === "due" && !isDue(n)) return false;
       if (st === "open" && n.status === "done") return false;
       if (st === "done" && n.status !== "done") return false;
       if (src === "one" && state.nOne && !(n.source_type === state.nOne[0] && n.source_id === state.nOne[1])) return false;
@@ -870,13 +901,14 @@
       return !q || (n.text + " " + (n.quote || "") + " " + (n.source_title || "")).toLowerCase().indexOf(q) !== -1;
     });
     var openN = notes.filter(function (n) { return n.status !== "done"; }).length;
-    var chips = [["all", "전체 " + notes.length], ["open", "진행 중 " + openN], ["done", "완료 " + (notes.length - openN)]].map(function (o) {
+    var chips = [["all", "전체 " + notes.length], ["due", "다시 볼 것 " + updateDue()], ["open", "진행 중 " + openN], ["done", "완료 " + (notes.length - openN)]].map(function (o) {
       return '<button class="chip ' + (st === o[0] ? "on" : "") + '" data-nst="' + o[0] + '">' + esc(o[1]) + "</button>";
     }).join("") + '<span class="sep"></span>' + [["all", "모든 출처"], ["infographic", "시황"], ["video", "유튜브·블로그"], ["free", "메모"]].map(function (o) {
       return '<button class="chip ' + (src === o[0] ? "on" : "") + '" data-nsrc="' + o[0] + '">' + esc(o[1]) + "</button>";
     }).join("") + (src === "one" && state.nOne ? '<button class="chip on" data-nsrc="all">' + esc(srcLabel({ source_type: state.nOne[0], source_id: state.nOne[1],
       source_title: (state.nOne[0] === "video" && videoById(state.nOne[1])) ? videoById(state.nOne[1]).title : "" })).slice(0, 40) + " ✕</button>" : "");
     var body = "", day = null;
+    if (st === "all" || st === "open") shown.sort(function (a,b) { return Number(!!isDue(b)) - Number(!!isDue(a)); });
     shown.forEach(function (n) {
       var d = (n.created_at || "").slice(0, 10);
       if (d !== day) { body += '<div class="day">' + esc(dayLabel(d)) + "</div>"; day = d; }
@@ -890,7 +922,9 @@
         srcHtml = '<a href="#info/' + esc(n.source_id) + '">시황 ' + esc(dayLabel(n.source_id)) + "</a>" + (n.source_title ? " · " + esc(n.source_title) : "");
       }
       body += '<article class="note' + (n.status === "done" ? " done" : "") + '"><input type="checkbox" data-ndone="' + esc(n.id) + '"' + (n.status === "done" ? " checked" : "") + ' title="완료 표시">' +
-        '<div><div class="text">' + esc(n.text) + "</div>" + (n.quote ? "<blockquote>" + esc(n.quote) + "</blockquote>" : "") +
+        '<div>' + (n.remind_on && n.status !== "done" ? '<div class="reminder' + (isDue(n) ? " due" : "") + '">' +
+          (isDue(n) ? "다시 볼 때예요" : "다시 볼 날") + " · " + esc(n.remind_on) + "</div>" : "") +
+        '<div class="text">' + esc(n.text) + "</div>" + (n.quote ? "<blockquote>" + esc(n.quote) + "</blockquote>" : "") +
         '<div class="src">' + esc((n.created_at || "").slice(11, 16)) + (srcHtml ? " · " + srcHtml : "") + "</div></div>" +
         '<div class="act"><button data-nedit="' + esc(n.id) + '">고치기</button><button data-ndel="' + esc(n.id) + '">삭제</button></div></article>';
     });
@@ -1021,6 +1055,7 @@
     document.querySelectorAll("nav a[data-tab]").forEach(function (a) { var k = a.getAttribute("data-tab"); a.hidden = k !== "admin" && tabs[k] === false; });
   };
   window.applyGallerySettings();
+  updateDue();
 
   function route(keepScroll) {
     var h = location.hash.replace(/^#/, ""), tab = h.split("/")[0] || startTab(), y = window.scrollY;

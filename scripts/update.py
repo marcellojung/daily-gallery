@@ -358,6 +358,12 @@ def work(args):
     ensure_dirs()
 
     if args.source == "schedule":
+        try:
+            import db
+            if settings().get("tabs", {}).get("ideas", True):
+                db.notify_reminders(now_kst(), mac_notify)
+        except Exception as exc:
+            print("아이디어 알림 확인 실패: %s" % exc, flush=True)
         try:  # 가격 알림: 앱이 꺼져 있어도 30분마다. 수집이 오래 걸려도 밀리지 않게 맨 먼저
             import market
             line = market.alert_check(lambda: wait_online(60))

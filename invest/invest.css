@@ -485,3 +485,7 @@ body.iv-on .bar { max-width: 1440px; }
 @media (max-width: 900px) { #iv .pf-form, #iv .pf-form.add { grid-template-columns: 1fr; } }
 @media (max-width: 1500px) { #iv .cmd { gap: 9px; } #iv .fk { gap: 1px; } #iv .fk a { font-size: 13px; padding: 5px 9px; } #iv .fk a b { margin-right: 4px; } #iv .go { flex-basis: 170px; min-width: 170px; } #iv .clock { font-size: 12px; } }
 #iv #iv-pf.hid input[data-pf-money]:not(:focus):not(:placeholder-shown) { -webkit-text-security: disc; }
+
+#iv .pf-review { margin:0 0 12px; padding:10px 14px; background:var(--panel); border:1px solid var(--line); border-radius:8px; font-size:13px; }
+#iv .pf-review summary { cursor:pointer; font-weight:600; }
+#iv .pf-review .pf-row { flex-wrap:wrap; margin-top:10px; }

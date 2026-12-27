@@ -34,6 +34,7 @@ import re
 import os
 import sqlite3
 import sys
+from datetime import date
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import DATA_DIR, ROOT, ensure_dirs, now_kst, settings  # noqa: E402
@@ -123,6 +124,12 @@ def connect():
     # 저널 파일을 지우지 않고 비우기만 한다(삭제 권한이 없는 환경에서도 동작).
     con.execute("PRAGMA journal_mode=TRUNCATE")
     con.executescript(SCHEMA)
+    # 두 프로세스가 동시에 처음 열어도 스키마 변경은 한 번만 한다.
+    con.execute("BEGIN IMMEDIATE")
+    note_cols = {r[1] for r in con.execute("PRAGMA table_info(notes)")}
+    for col in ("remind_on", "notified_on"):
+        if col not in note_cols:
+            con.execute("ALTER TABLE notes ADD COLUMN " + col + " TEXT NOT NULL DEFAULT ''")
     # 예전 DB에 새 열 추가 (kind: 유튜브/블로그 구분)
     cols = {r[1] for r in con.execute("PRAGMA table_info(videos)")}
     if "kind" not in cols:
@@ -133,6 +140,7 @@ def connect():
     if "liked_at" not in cols:
         con.execute("ALTER TABLE videos ADD COLUMN liked_at TEXT")
     con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', ?)", (SCHEMA_VERSION,))
+    con.commit()
     return con
 
 
@@ -260,6 +268,13 @@ def _clean(v, n=500):
 def note_op(con, req):
     op = req.get("op")
     now = _now()
+    reminder = req.get("remind_on", "")
+    if reminder != "":
+        try:
+            if date.fromisoformat(reminder).isoformat() != reminder:
+                raise ValueError
+        except (TypeError, ValueError):
+            raise ValueError("다시 볼 날짜를 확인해 주세요") from None
     if op == "add":
         text = _clean(req.get("text"), NOTE_MAX).strip()
         if not text:
@@ -291,7 +306,28 @@ def note_op(con, req):
             con.execute("UPDATE notes SET status = ?, updated_at = ? WHERE id = ?", (req["status"], now, nid))
     else:
         raise ValueError("알 수 없는 작업: %s" % op)
+    if "remind_on" in req:
+        con.execute("""UPDATE notes SET remind_on=?, notified_on='', updated_at=?
+                       WHERE id=? AND remind_on<>?""", (reminder, now, nid, reminder))
     return {"ok": True, "note": dict(con.execute("SELECT * FROM notes WHERE id = ?", (nid,)).fetchone())}
+
+
+def notify_reminders(now, notify):
+    """예약 실행에서 날짜가 된 미완료 항목을 한 번만 알린다. 본문은 잠금 화면에 노출하지 않는다."""
+    if now.hour < 8 or not os.path.isfile(DB_PATH):
+        return 0
+    con = connect()
+    try:
+        with con:
+            day = now.date().isoformat()
+            count = con.execute("""UPDATE notes SET notified_on=remind_on
+                WHERE status='open' AND remind_on<>'' AND remind_on<=? AND notified_on<>remind_on""", (day,)).rowcount
+            if count and not notify("다시 볼 아이디어가 %d개 있어요. 내 아이디어에서 확인하세요." % count):
+                con.rollback()
+                return 0
+            return count
+    finally:
+        con.close()
 
 
 def export_notes(con):
@@ -319,6 +355,8 @@ def export_notes(con):
         body = n["text"].replace("\r", "").split("\n")
         lines.append("- [%s] %s" % ("x" if n["status"] == "done" else " ", body[0]))
         lines += ["  " + l for l in body[1:]]
+        if n.get("remind_on"):
+            lines.append("  다시 볼 날 · " + n["remind_on"])
         if n.get("quote"):
             lines.append("  > " + n["quote"].replace("\n", " "))
         if n["source_type"] == "video":
