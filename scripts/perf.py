@@ -61,6 +61,14 @@ class PerfError(ValueError):
 def _con():
     c = db.connect()
     c.executescript(SCHEMA)
+    # 이전 버전에서 저장한 0원은 미입력과 구별할 수 없다. 0원이 아닌 기록만 확인된 것으로 둔다.
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        cols = {r[1] for r in c.execute("PRAGMA table_info(perf_month)")}
+        for field in ("realized", "dividend"):
+            if field + "_set" not in cols:
+                c.execute("ALTER TABLE perf_month ADD COLUMN " + field + "_set INTEGER NOT NULL DEFAULT 0")
+                c.execute("UPDATE perf_month SET " + field + "_set=1 WHERE " + field + "<>0")
     return c
 
 
@@ -411,9 +419,14 @@ def apply(req):
 def month_save(req):
     ym, c = _ym(req.get("ym")), _con()
     try:
-        c.execute("INSERT INTO perf_month (ym,realized,dividend,memo,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(ym) DO UPDATE SET "
-                  "realized=excluded.realized, dividend=excluded.dividend, memo=excluded.memo, updated_at=excluded.updated_at",
-                  (ym, _won(req.get("realized"), "실현손익", True), _won(req.get("dividend"), "배당"), str(req.get("memo") or "").strip()[:500], _now()))
+        realized, dividend = [str(req[k]).strip() if req.get(k) is not None else "" for k in ("realized", "dividend")]
+        c.execute("""INSERT INTO perf_month (ym,realized,dividend,realized_set,dividend_set,memo,updated_at)
+                     VALUES (?,?,?,?,?,?,?) ON CONFLICT(ym) DO UPDATE SET
+                     realized=excluded.realized, dividend=excluded.dividend,
+                     realized_set=excluded.realized_set, dividend_set=excluded.dividend_set,
+                     memo=excluded.memo, updated_at=excluded.updated_at""",
+                  (ym, _won(realized, "실현손익", True), _won(dividend, "배당"), int(bool(realized)),
+                   int(bool(dividend)), str(req.get("memo") or "").strip()[:500], _now()))
         g = req.get("goal")
         cur = c.execute("SELECT value FROM perf_goal WHERE ym=?", (ym,)).fetchone()
         if g in (None, ""):
@@ -590,12 +603,13 @@ def build(c):
     earn, cum = [], 0
     for y in sorted(extra):
         R, D = extra[y]["realized"] or 0, extra[y]["dividend"] or 0
-        if R or D:
+        if extra[y]["realized_set"] or extra[y]["dividend_set"]:
             cum += R + D
             earn.append({"ym": y, "realized": R, "dividend": D, "sum": R + D, "cum": cum})
     logs = [dict(r) for r in c.execute("SELECT * FROM perf_log ORDER BY id DESC LIMIT 8")]
     return {"ok": True, "months": out, "earn": earn, "holds": holds, "goals": [{"ym": y, "value": v, "src": s} for y, (v, s) in goals.items()],
-            "extra": {y: {"realized": x["realized"], "dividend": x["dividend"], "memo": x["memo"]} for y, x in extra.items()},
+            "extra": {y: {"realized": x["realized"] if x["realized_set"] else None,
+                          "dividend": x["dividend"] if x["dividend_set"] else None, "memo": x["memo"]} for y, x in extra.items()},
             "nw": networth.view(c, sorted({h["name"] for h in holds})), "plan": _meta(c, "plan"), "logs": logs, "bench_err": _meta(c, "bench_err", "") or "", "now": now_kst().strftime("%Y-%m")}
 
 
