@@ -74,3 +74,17 @@
 #ad .ad-table .box { box-shadow: none; }
 #ad .ad-table .daily, #ad .ad-table .toolbar { margin-bottom: 12px; }
 #ad .ad-table table.db th { top: 0; }
+
+#ad-subscriptions form, #ad .sub-row { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
+#ad-subscriptions form input { flex:1; min-width:150px; min-height:36px; }
+#ad-subscriptions { font-size:14px; }
+#ad-subscriptions p { margin:10px 0 0; line-height:1.5; }
+#ad .sub-row { justify-content:space-between; border-top:1px solid var(--line); padding:12px 0; }
+#ad .sub-row:last-child { padding-bottom:0; }
+#ad .sub-path { display:block; overflow-wrap:anywhere; margin-top:4px; }
+#ad .sub-sample { padding:14px; margin-top:12px; background:var(--accent-soft); border-radius:8px; overflow-wrap:anywhere; }
+#ad .sub-sample p { margin:4px 0 12px; font-weight:600; }
+#ad #sub-msg:not(:empty) { margin-top:10px; }
+#ad [data-sure] { color:var(--warn); background:var(--warn-soft); }
+[data-theme="dark"] #ad .ad-views a.on, [data-theme="dark"] #ad #ad-subscriptions .primary { color:var(--bg); }
+@media(max-width:600px) { #ad .ad-views a { padding:7px 10px; } #ad #sub-url { flex-basis:100%; } }

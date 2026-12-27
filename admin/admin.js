@@ -13,7 +13,7 @@
 
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function onTab() { return location.hash.indexOf("#admin") === 0; }
-  function view() { return location.hash.indexOf("#admin/data") === 0 ? "data" : "main"; }
+  function view() { if (location.hash === "#admin/subscriptions") return "subscriptions"; return location.hash.indexOf("#admin/data") === 0 ? "data" : "main"; }
   function $(id) { return document.getElementById(id); }
   function toast(html) {
     var old = document.querySelector(".toast"); if (old) old.remove();
@@ -224,12 +224,89 @@
       (logState.text ? '<pre class="ad-pre" id="ad-log-pre">' + esc(logState.text) + "</pre>" : '<div class="ad-muted">로그를 골라 불러오세요. 수집은 fetch.log·schedule.log, 앱 버튼은 app-update.log, 시세는 market.log예요.</div>') + "</section>";
   }
 
+  // 목록을 자동 새로고침하는 동안에도 입력 중인 주소와 미리보기를 유지한다.
+  function subscriptions(root) {
+    root.innerHTML = '<section class="ad-card ad-wide"><h3>구독 추가</h3>' +
+      '<form id="sub-form"><input id="sub-url" class="ad-in" aria-label="구독 주소" required maxlength="500" placeholder="유튜브 @핸들 또는 네이버 블로그 주소">' +
+      '<button class="ad-btn primary">미리보기</button></form><div id="sub-preview"></div>' +
+      '<p class="ad-muted">다음 수집부터 반영돼요. 구독을 해제해도 저장된 요약은 남아요. 목록은 Git 관리 대상인 channels.md와 blogs.md에 저장돼요.</p>' +
+      '<div id="sub-msg" role="status" aria-live="polite"></div></section><div id="sub-list"></div>';
+    var msg = $("sub-msg"), url = $("sub-url"), preview = $("sub-preview"), list = $("sub-list");
+    var items = [], candidate = null, waiting = false;
+
+    function draw() {
+      list.innerHTML = ["youtube", "blog"].map(function (k) {
+        var rows = items.filter(function (x) { return x.kind === k; });
+        var count = rows.filter(function (x) { return !x.paused; }).length;
+        return card((k === "youtube" ? "유튜브" : "네이버 블로그") + " <small>구독 중 " + count + " · 일시정지 " + (rows.length - count) + "</small>",
+          rows.map(function (x) {
+            return '<div class="sub-row" data-index="' + items.indexOf(x) + '"><div>' + dot(!x.paused, x.paused) + '<strong>' + esc(x.name) +
+              '</strong>' + (x.paused ? ' <small>일시정지</small>' : '') + (x.archive ? ' <small>보관 시작 ' + esc(x.archive) + '</small>' : '') +
+              '<small class="sub-path">' + esc(decodeSafe(x.url)) + '</small></div><div class="ad-btns"><button class="ad-btn" data-sub-action="' +
+              (x.paused ? "resume" : "pause") + '">' + (x.paused ? "다시 구독" : "일시정지") +
+              '</button><button class="ad-btn ghost" data-sub-action="remove">구독 해제</button></div></div>';
+          }).join("") || '<p class="ad-muted">아직 등록한 구독이 없어요.</p>', "ad-wide");
+      }).join("");
+    }
+    function decodeSafe(s) { try { return decodeURI(s); } catch (e) { return s; } }
+    function request(action, args) {
+      if (waiting) return;
+      waiting = true;
+      root.querySelectorAll("button,input").forEach(function (el) { el.disabled = true; });
+      msg.className = "ad-muted";
+      msg.textContent = action === "preview" ? "최근 게시물을 확인하고 있어요…" : action === "list" ? "목록을 읽고 있어요…" : "저장 중…";
+      call(Object.assign({ op: "subscriptions", action: action }, args), function (res) {
+        if (!root.isConnected) return;
+        waiting = false;
+        root.querySelectorAll("button,input").forEach(function (el) { el.disabled = false; });
+        msg.className = res.ok ? "ad-run" : "ad-bad";
+        if (!res.ok) { msg.textContent = res.error || "구독 목록을 확인하지 못했어요."; return; }
+        if (res.preview) {
+          candidate = res.preview;
+          preview.innerHTML = '<div class="sub-sample"><small>' + (candidate.kind === "blog" ? "네이버 블로그" : "유튜브") +
+            ' · 최근 게시물</small><p>' + esc(candidate.latest) + '</p><form id="sub-add"><label for="sub-name">표시 이름</label>' +
+            '<input class="ad-in" id="sub-name" maxlength="60" required value="' + esc(candidate.name) + '"><button class="ad-btn primary">구독 추가</button></form></div>';
+          msg.textContent = ""; $("sub-name").focus(); return;
+        }
+        items = res.items;
+        if (action === "add") { candidate = null; preview.innerHTML = ""; url.value = ""; }
+        draw();
+        msg.textContent = {list:"", add:"구독을 추가했어요.", pause:"일시정지했어요.", resume:"구독을 재개했어요.", remove:"구독을 해제했어요."}[action];
+        if (action !== "list") { S = null; toast(msg.textContent); }
+      }, 190000);
+    }
+    url.oninput = function () { candidate = null; preview.innerHTML = ""; msg.textContent = ""; };
+    root.onsubmit = function (e) {
+      e.preventDefault();
+      if (e.target.id === "sub-form") request("preview", {url:url.value.trim()});
+      else if (candidate) request("add", {name:$("sub-name").value.trim(), url:candidate.url, key:candidate.key});
+    };
+    list.onclick = function (e) {
+      var button = e.target.closest("[data-sub-action]");
+      if (!button) return;
+      var action = button.dataset.subAction, row = button.closest("[data-index]");
+      if (action === "remove" && !button.dataset.sure) {
+        button.dataset.sure = "1"; button.textContent = "한 번 더 누르면 해제";
+        setTimeout(function () { delete button.dataset.sure; button.textContent = "구독 해제"; }, 4000);
+        return;
+      }
+      request(action, {item:items[+row.dataset.index]});
+    };
+    request("list");
+  }
+
   function paint() {
     var main = $("main"); if (!main || !onTab()) return;
     var y = window.scrollY, v = view();
     var head = '<div class="ad-head"><h2>관리</h2><span class="ad-muted">' + (S ? "상태 " + when(S.now) : "") + (lastMsg ? ' · <span class="ad-bad">' + esc(lastMsg) + "</span>" : "") +
       '</span><span class="ad-sp"></span><button class="ad-btn" data-ad="status"' + (busy.status || !native ? " disabled" : "") + '><span class="spin"></span>↻ 상태 새로고침</button></div>' +
-      '<div class="ad-views"><a href="#admin" class="' + (v === "main" ? "on" : "") + '">대시보드</a><a href="#admin/data" class="' + (v === "data" ? "on" : "") + '">데이터 관리</a></div>';
+      '<div class="ad-views"><a href="#admin" class="' + (v === "main" ? "on" : "") + '">대시보드</a><a href="#admin/data" class="' + (v === "data" ? "on" : "") + '">데이터 관리</a><a href="#admin/subscriptions" class="' + (v === "subscriptions" ? "on" : "") + '">구독 관리</a></div>';
+    if (native && v === "subscriptions") {
+      if ($("ad-subscriptions")) return;
+      main.innerHTML = '<div id="ad">' + head + '<div id="ad-subscriptions"></div></div>';
+      subscriptions($("ad-subscriptions"));
+      return;
+    }
     if (v === "data") {
       // 표를 그려 둔 채 상태만 새로 읽었으면 현황 카드만 바꾼다 (검색·필터·스크롤 유지)
       var dc = $("ad-dcards"), dt = $("ad-data");
@@ -301,7 +378,9 @@
     var a = t.closest("[data-ad]");
     if (a) {
       var w = a.getAttribute("data-ad");
-      if (w === "status") loadStatus();
+      if (w === "status" && view() === "subscriptions") {
+        if (!$("ad-subscriptions").querySelector("input:disabled")) subscriptions($("ad-subscriptions"));
+      } else if (w === "status") loadStatus();
       else if (w === "save") save();
       else if (w === "revert") { draft = {}; fieldErr = {}; paint(); }
       else if (w === "manual-save" || w === "manual-open") {
@@ -341,9 +420,9 @@
     hookUpdateState();
     var dt = $("ad-data"); if (dt && view() === "data") dt.innerHTML = "";  // 탭을 다시 열면 표도 새로 그림
     paint();
-    if (native && (!S || Date.now() - Date.parse(S.now) > 15000)) loadStatus(true);
+    if (view() !== "subscriptions" && native && (!S || Date.now() - Date.parse(S.now) > 15000)) loadStatus(true);
   };
   // 관리 탭을 보는 동안 30초마다 상태만 새로 읽기 (설정을 고치는 중이면 건너뜀)
-  setInterval(function () { if (onTab() && native && document.visibilityState !== "hidden" && !Object.keys(draft).length && !busy.save &&
+  setInterval(function () { if (onTab() && view() !== "subscriptions" && native && document.visibilityState !== "hidden" && !Object.keys(draft).length && !busy.save &&
       !(document.activeElement && document.activeElement.closest && document.activeElement.closest("#ad-set, #ad-logs"))) loadStatus(true); }, 30000);
 })();

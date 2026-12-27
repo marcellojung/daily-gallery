@@ -360,6 +360,9 @@ def handle(req):
         return {"ok": True, "status": status()}
     if op == "save":
         return save(req.get("values") or {})
+    if op == "subscriptions":
+        import subscriptions
+        return subscriptions.handle(req)
     if op == "logs":
         return logs(req.get("name"), req.get("lines"))
     if op == "manual":
