@@ -148,6 +148,41 @@
       "</footer>";
   }
 
+  var topic = "", searchId = 0;
+  function searchBar() {
+    return '<form class="ns-search" id="ns-search" role="search"><label for="ns-query">주제별 모아보기</label>' +
+      '<input type="search" id="ns-query" maxlength="80" placeholder="지난 호까지 검색 · 예: 반도체 수출" value="' + esc(topic) + '">' +
+      '<button class="ns-btn" type="submit">검색</button>' +
+      (topic ? '<button class="ns-btn ghost" type="button" data-ns-close>지면으로</button>' : "") + '</form>';
+  }
+  async function showTopic() {
+    var id = ++searchId, box = $("ns-results"), dates = (idx().dates || []).filter(function (d) { return /^\d{4}-\d\d-\d\d$/.test(d); }).slice().reverse();
+    var editions = [];
+    for (var i = 0; i < dates.length; i += 8) {
+      if (id !== searchId || !box.isConnected) return;
+      var batch = await Promise.all(dates.slice(i, i + 8).map(function (d) {
+        return new Promise(function (resolve) { loadEd(d, resolve); });
+      }));
+      editions = editions.concat(batch.filter(Boolean));
+    }
+    if (id !== searchId || !box.isConnected) return;
+    var groups = window.newsByTopic(editions, topic);
+    var total = groups.reduce(function (n, g) { return n + g.items.length; }, 0);
+    box.innerHTML = '<p class="ns-kicker">‘' + esc(topic) + '’ · 기사 ' + total + '건 · ' + groups.length + '개 호' +
+      (dates.length > editions.length ? " · 불러오지 못한 호 " + (dates.length - editions.length) + "개" : "") + '</p>' +
+      (groups.length ? groups.map(function (g) {
+        return '<section><h2 class="ns-h"><a href="#news/' + esc(g.date) + '" data-ns-edition>' + esc(longDate(g.date)) + ' <small>지면 보기 ›</small></a></h2><ul class="ns-list">' +
+          g.items.map(function (x) { return "<li>" + link(x) + " " + meta(x, g.date) + "</li>"; }).join("") + "</ul></section>";
+      }).join("") : '<p class="ns-empty">해당 기사가 없어요. 다른 주제나 매체명으로 찾아보세요.</p>');
+  }
+  document.addEventListener("submit", function (e) {
+    if (e.target.id !== "ns-search") return;
+    e.preventDefault(); topic = $("ns-query").value.trim(); paint(); $("ns-query").focus();
+  });
+  document.addEventListener("search", function (e) {
+    if (e.target.id === "ns-query" && !e.target.value && topic) { topic = ""; paint(); $("ns-query").focus(); }
+  }, true);
+
   function paint() {
     var main = $("main"); if (!main || !onTab()) return;
     var day = want || editionDay();
@@ -161,8 +196,10 @@
     else if (building) body = '<div class="ns-empty big">잠시만요, 오늘 아침 신문을 찍고 있어요.</div>';
     else body = '<div class="ns-empty big">' + esc(day.replace(/-/g, ".")) + " 호가 없어요." +
       (native ? "" : "<br><small>맥 앱에서 열면 만들어요. 터미널: <code>python3 scripts/newsstand.py</code></small>") + "</div>";
+    if (topic) body = '<div id="ns-results" role="status">지난 호를 검색하고 있어요…</div>';
     var y = window.scrollY;
-    main.innerHTML = '<div id="ns">' + banner + '<div class="ns-paper">' + masthead(ed, day) + body + "</div></div>";
+    main.innerHTML = '<div id="ns">' + banner + '<div class="ns-paper">' + masthead(topic ? null : ed, day) + searchBar() + body + "</div></div>";
+    if (topic) showTopic();
     window.scrollTo(0, y);
   }
   function build(force) {
@@ -179,6 +216,7 @@
   }
 
   window.renderNewsstand = function (date) {
+    topic = "";
     want = /^\d{4}-\d{2}-\d{2}$/.test(date || "") ? date : null;
     var day = want || editionDay();
     load("data/newsstand-index.js", function () {
@@ -196,6 +234,9 @@
 
   document.addEventListener("click", function (e) {
     if (!onTab()) return;
+    if (e.target.closest("[data-ns-close], [data-ns-edition]")) {
+      topic = ""; paint(); return;
+    }
     var g = e.target.closest("[data-ns-go]");
     if (g && !g.disabled) { var d = g.getAttribute("data-ns-go"); if (d) location.hash = "#news/" + d; return; }
     var j = e.target.closest("[data-ns-jump]");
