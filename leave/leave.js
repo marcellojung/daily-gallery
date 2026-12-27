@@ -77,13 +77,15 @@
   unsynced.forEach(function (x) { post(x[0], x[1]); });
   function put(id, data, quiet) {
     var d = Object.assign({}, data, { _id: id, _t: Date.now() });
+    if (id[0] === "w" && id < "w" + ymd(monday(today())) && !d.goals) d.goals = goals();
     apply(id, d); saveLocal(); post(id, d);
     if (!quiet) refresh(); // 회고 저장(quiet)은 다시 그리지 않는다: 바로 이어진 클릭이 사라지지 않게
   }
 
   var set = function () { return Object.assign({}, DEF_SET, S.settings); };
-  var goals = function () {
-    return ((S.goals && S.goals.list && S.goals.list.length) ? S.goals.list : DEF_GOALS).map(function (g) {
+  var goals = function (snapshot) {
+    var list = snapshot || (S.goals && S.goals.list);
+    return (list && list.length ? list : DEF_GOALS).map(function (g) {
       return Object.assign({}, g, { color: col(g.color), target: Math.min(7, Math.max(1, +g.target || 1)) });
     });
   };
@@ -104,7 +106,7 @@
   function cnt(a) { return (a || []).slice(0, 7).reduce(function (s, x) { return s + (x ? 1 : 0); }, 0); }
   function stats(i) {
     var w = week(i);
-    var gs = goals().map(function (g) { var a = ((w.checks || {})[g.id] || []).slice(0, 7); return Object.assign({}, g, { arr: a, done: cnt(a) }); });
+    var gs = goals(w.goals).map(function (g) { var a = ((w.checks || {})[g.id] || []).slice(0, 7); return Object.assign({}, g, { arr: a, done: cnt(a) }); });
     var tgt = 0, got = 0, checks = 0;
     gs.forEach(function (g) { tgt += g.target; got += Math.min(g.done, g.target); checks += g.done; });
     return { gs: gs, pct: tgt ? got / tgt : 0, checks: checks };
@@ -236,7 +238,12 @@
       h += '<button class="lv-wcol' + (k === cur ? " sel" : "") + (k >= dw ? " dc" : "") + '" data-lv-goto="' + k + '" aria-label="' + (k + 1) + "주차 " + pk + '%"><span class="lv-wv">' + (k <= tw || pk ? pk + "%" : "") + '</span><span class="lv-wbar"><i style="height:' + pk + '%"></i></span><span class="lv-wl">' + (k + 1) + "</span></button>";
     }
     var W = $("#lv-weeks"); W.style.setProperty("--n", n); W.innerHTML = h;
-    $("#lv-totals").innerHTML = goals().map(function (g) {
+    var allGoals = new Map();
+    goals().forEach(function (g) { allGoals.set(g.id, g); });
+    for (var i = n - 1; i >= 0; i--) {
+      goals(week(i).goals).forEach(function (g) { if (!allGoals.has(g.id)) allGoals.set(g.id, g); });
+    }
+    $("#lv-totals").innerHTML = Array.from(allGoals.values()).map(function (g) {
       var c = 0; for (var k = 0; k < n; k++) c += cnt((week(k).checks || {})[g.id]);
       return '<div class="lv-tot" style="--c:' + g.color + '"><b>' + c + "<small>회</small></b><span>" + esc(g.name) + "</span></div>";
     }).join("");
@@ -314,8 +321,9 @@
     }).join("");
   }
   function openGoals() {
+    flushNote();
     draft = goals().map(function (g) { return Object.assign({}, g); });
-    var d = dlg("lv-dlg-goals", '<h3>목표 편집</h3><div id="lv-glist"></div><button type="button" class="chip" id="lv-gadd">+ 목표 추가</button>' +
+    var d = dlg("lv-dlg-goals", '<h3>목표 편집</h3><p class="lv-sample">이번 주부터 적용해요. 지난주의 목표와 달성률은 유지돼요.</p><div id="lv-glist"></div><button type="button" class="chip" id="lv-gadd">+ 목표 추가</button>' +
       '<div class="lv-dact"><button type="button" class="chip" id="lv-gcancel">취소</button><button type="button" class="lv-pri" id="lv-gsave">저장</button></div>');
     drawGoals();
     $("#lv-glist").oninput = function (e) { var i = +e.target.getAttribute("data-i"), f = e.target.getAttribute("data-f"); if (!draft[i] || !f) return; draft[i][f] = f === "target" ? Math.min(7, Math.max(1, +e.target.value || 1)) : e.target.value; };
@@ -329,6 +337,13 @@
     $("#lv-gcancel").onclick = function () { d.close(); };
     $("#lv-gsave").onclick = function () {
       var list = draft.map(function (g) { return { id: g.id, name: String(g.name).trim(), target: g.target, color: g.color }; }).filter(function (g) { return g.name; });
+      if (!list.length) { toast("목표를 하나 이상 적어 주세요."); return; }
+      // 예전 기록에는 목표가 없다. 목표를 바꾸기 직전, 지난 주별 기록에 당시 기준을 한 번만 보관한다.
+      var cutoff = "w" + ymd(monday(today())), previous = goals();
+      Object.keys(S.weeks).forEach(function (id) {
+        var w = S.weeks[id];
+        if (id < cutoff && !w.goals) put(id, Object.assign({}, w, { goals: previous }), true);
+      });
       put("goals", { list: list }); d.close();
     };
     d.showModal();
