@@ -39,6 +39,8 @@ import kisfut  # noqa: E402
 import ustreasury  # noqa: E402
 import marketdb  # noqa: E402
 import tradesig  # noqa: E402
+import flow  # noqa: E402
+import morning  # noqa: E402
 import pricealert  # noqa: E402
 
 OUT_JS = os.path.join(DATA_DIR, "market-data.js")
@@ -861,6 +863,15 @@ def write_out(data):
 US_RE = re.compile(r"^[A-Z][A-Z0-9.\-]{0,9}$")
 
 
+def put_morning():
+    """방금 만든 내 종목 브리핑을 화면용 자료에 넣는다 (시세는 그대로)"""
+    with Lock():
+        data = load_json(CACHE, None)
+        if data:
+            data["morning"] = morning.view()
+            write_out(data)
+
+
 def kis_fetch(k, syms, watch):
     """한투로 받을 수 있는 것을 모두 받는다. (시세, 시장 전체 상승·하락 수, 한국 금리, 오류, 해석한 코드)"""
     kr_idx = [s for s in syms if s in kis.KR_INDEX]
@@ -972,6 +983,15 @@ def signals_view(watch):
         return None
 
 
+def flow_view(watch):
+    """외국인·기관 수급 (모아 둔 것만). 문제가 있으면 None"""
+    try:
+        return flow.view([x["symbol"] for x in watch.get("kr", [])])
+    except Exception as e:  # noqa: BLE001
+        log("수급 실패: %s" % e)
+        return None
+
+
 def refresh(watch=None):
     cfg = apply_settings()
     watch = watch or load_watch()
@@ -1074,7 +1094,7 @@ def refresh(watch=None):
         "yahoo": {"pause_until": ys.get("pause_until", 0), "last_error": ys.get("last_error", "")},
         "crypto": crypto or (old.get("crypto") if SRC["upbit"] else None),
         "settings": {"period_sec": cfg["market_period_sec"], "background": cfg["market_background"], "sources": dict(SRC), "news_sec": NEWS_SEC},
-        "brief": read_brief(), "kr_rates": kr_rates, "oi": oi_view(), "signals": signals_view(watch), "config": config(watch), "kis": kinfo, "kr_breadth": breadth,
+        "brief": read_brief(), "kr_rates": kr_rates, "oi": oi_view(), "signals": signals_view(watch), "flow": flow_view(watch), "morning": morning.view(), "config": config(watch), "kis": kinfo, "kr_breadth": breadth,
         "source": ("한국투자증권 Open API" + (" + Yahoo" if any(q.get("src") == "yahoo" for q in quotes.values()) else "") if kinfo["count"]
                    else "Yahoo Finance(지연 시세 포함)") + " · 업비트 · Google 뉴스",
     }
@@ -1094,14 +1114,27 @@ def refresh(watch=None):
     if cfg["trade_signals"]:
         try:  # 매매 신호용 일봉 (장중 30분마다)
             sk = kis.Kis(key, secret) if key and not kinfo["error"] else None
-            n_, bad_ = tradesig.fill(sk, curl, load_json(kis.EXCD_FILE, {}) or {},
-                                     [s for s in tradesig.targets(watch) if SRC["upbit"] or not UPBIT_RE.match(s)])
+            src = (sk, curl, load_json(kis.EXCD_FILE, {}) or {}, [s for s in tradesig.targets(watch) if SRC["upbit"] or not UPBIT_RE.match(s)])
+            n_, bad_ = tradesig.fill(*src)
             if n_ or bad_:
                 log("신호용 일봉 %d종목%s" % (n_, " · 실패 " + "; ".join("%s %s" % x for x in list(bad_.items())[:5]) if bad_ else ""))
+            h_, hbad_ = tradesig.backfill(*src)  # 신호 성적표용 옛 일봉 (다 모으면 할 일 없음)
+            if h_ or hbad_:
+                log("성적표용 옛 일봉 %d개%s" % (h_, " · 실패 " + "; ".join("%s %s" % x for x in list(hbad_.items())[:5]) if hbad_ else ""))
+            if n_ or bad_ or h_:
                 data["signals"] = signals_view(watch)
                 write_out(data)
         except Exception as e:  # noqa: BLE001
             log("신호용 일봉 실패: %s" % e)
+    if key and not kinfo["error"]:
+        try:  # 외국인·기관 수급 (평일 장이 끝난 뒤 두 번)
+            n_, bad_ = flow.fill(kis.Kis(key, secret), [x["symbol"] for x in watch.get("kr", [])])
+            if n_ or bad_:
+                log("수급 %d종목%s" % (n_, " · 실패 " + "; ".join("%s %s" % x for x in list(bad_.items())[:5]) if bad_ else ""))
+                data["flow"] = flow_view(watch)
+                write_out(data)
+        except Exception as e:  # noqa: BLE001
+            log("수급 실패: %s" % e)
     if data["ok"]:
         try:  # 가격 알림·새 매매 신호 알림
             for line in pricealert.check(data["quotes"], watch, FX_UNIT, data["signals"]):
@@ -1455,6 +1488,7 @@ def handle(req):
             if cache and (age < MIN_FORCE_SEC or (not req.get("force") and age < FRESH_SEC)):
                 cache["config"] = config(load_watch())
                 cache["brief"] = read_brief()
+                cache["morning"] = morning.view()
                 c = common.settings()
                 cache["settings"] = {"period_sec": c["market_period_sec"], "background": c["market_background"], "sources": dict(SRC)}
                 return {"ok": True, "cached": True, "data": cache}

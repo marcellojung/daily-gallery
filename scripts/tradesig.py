@@ -7,15 +7,18 @@
 - 대상: 관심종목의 국내·해외 주식과 가상자산. 처음엔 종목마다 1년 치쯤 받고, 그 뒤엔 장중 30분마다·마감 뒤 한 번.
 - 저장: data/market.db 의 sig_bars(거래량 있는 일봉)·sig_at(받은 기록). 한 달 차트용 bars 표와는 따로 둔다.
 - 장중 신호는 오늘 봉이 아직 바뀌는 중이라 종가까지 가면서 사라질 수 있다(live).
+- 신호 성적표: 지난 3년 일봉에서 신호가 난 날을 모두 찾아 5·20거래일 뒤 등락을 '아무 날에 샀을 때'와 견준다(score).
+  옛 일봉은 시세를 갱신할 때마다 조금씩 거슬러 받는다(backfill, 기록은 sig_hist). 계산한 값은 data/signal-score.json 에 두고 하루에 한 번만 새로 한다.
 """
 import json
+import os
 import re
 import time
 from datetime import datetime, timedelta
 
 import kis
 import marketdb
-from common import KST, now_kst
+from common import DATA_DIR, KST, load_json, now_kst, save_json
 
 NEED = 150          # 신호 계산에 필요한 최소 일봉 수 (120일선 + 일목구름)
 WANT = 230          # 모아 두려는 일봉 수
@@ -23,6 +26,9 @@ LOOK = 20           # 지난 신호를 보여 줄 거래일 수
 SUPPORT_TOL = .03   # 120일선에 닿은 것으로 볼 폭
 MIN_PULLBACK = .10  # 최근 60일 고점에서 이만큼 내려와야 '조정'
 LIVE_EVERY, RETRY, IDLE_EVERY, BUDGET = 1800, 1800, 6 * 3600, 5.0
+HIST = 750          # 성적표에 쓸 일봉 수 (약 3년)
+HOLD = (5, 20)      # 신호 뒤 며칠째 종가를 볼지 (거래일)
+SCORES, SCORE_VER, SCORE_BUDGET = os.path.join(DATA_DIR, "signal-score.json"), 1, 1.5
 STRATEGIES = {
     "daily_120_support": ("120일선 지지", "오르는 120일선까지 처음 조정받아 지지하는 모습"),
     "ichimoku_entry": ("구름 진입", "종가가 일목구름 아래에서 구름 안으로 들어옴"),
@@ -31,6 +37,7 @@ STRATEGIES = {
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sig_bars (sym TEXT NOT NULL, d TEXT NOT NULL, o REAL, h REAL, l REAL, c REAL, v REAL, PRIMARY KEY (sym, d));
 CREATE TABLE IF NOT EXISTS sig_at (sym TEXT PRIMARY KEY, at REAL, err TEXT, live INTEGER, done INTEGER);
+CREATE TABLE IF NOT EXISTS sig_hist (sym TEXT PRIMARY KEY, done INTEGER, at REAL, err TEXT);
 """
 _KR = re.compile(r"^\d{6}\.(KS|KQ)$").match
 _COIN = re.compile(r"^KRW-").match
@@ -174,6 +181,17 @@ def _db():
     return c
 
 
+def _pager(k, curl, excd, s):
+    """종목 → page(끝 날짜). 아직 받을 수 없으면 None"""
+    if _COIN(s):
+        return lambda end: _page_coin(curl, s, end)
+    if k and _KR(s):
+        return lambda end: _page_kr(k, s[:6], end)
+    if k and isinstance(excd.get(s), list):  # 거래소를 모르면 시세를 한 번 받은 뒤
+        return lambda end: _page_us(k, excd[s], end)
+    return None
+
+
 def fill(k, curl, excd, syms):
     """때가 된 종목의 일봉을 받는다. k: 한투(없으면 None), excd: {미국 심볼: [거래소, 코드]}. (받은 수, {종목: 이유})"""
     c, t0, got, bad = _db(), time.time(), 0, {}
@@ -183,16 +201,9 @@ def fill(k, curl, excd, syms):
         for s in todo:
             if time.time() - t0 > BUDGET:
                 break  # 다음 갱신 때 이어서
-            if _COIN(s):
-                page = lambda end, s=s: _page_coin(curl, s, end)  # noqa: E731
-            elif not k:
+            page = _pager(k, curl, excd, s)
+            if not page:
                 continue
-            elif _KR(s):
-                page = lambda end, s=s: _page_kr(k, s[:6], end)  # noqa: E731
-            elif isinstance(excd.get(s), list):
-                page = lambda end, s=s: _page_us(k, excd[s], end)  # noqa: E731
-            else:
-                continue  # 거래소를 아직 모름 → 시세를 한 번 받은 뒤
             live, err, done = _state(s) == "open", "", (recs.get(s) or (0, "", 0, 0))[3] or 0
             try:
                 rows = {}
@@ -205,6 +216,7 @@ def fill(k, curl, excd, syms):
                     rows, done = _pages(page, 5, _not_open(s))
                     if rows:
                         c.execute("DELETE FROM sig_bars WHERE sym=?", (s,))
+                        c.execute("DELETE FROM sig_hist WHERE sym=?", (s,))  # 옛 일봉도 새 기준 가격으로 다시
                 if not rows:
                     raise RuntimeError("일봉 자료 없음")
                 c.executemany("INSERT OR REPLACE INTO sig_bars VALUES (?,?,?,?,?,?,?)", [(s,) + r for r in rows.values()])
@@ -218,6 +230,87 @@ def fill(k, curl, excd, syms):
         return got, bad
     finally:
         c.close()
+
+
+def backfill(k, curl, excd, syms, budget=BUDGET):
+    """성적표용 옛 일봉을 거슬러 받는다. 한 번에 budget초까지만 하고 다음 갱신 때 이어서. (받은 봉 수, {종목: 이유})"""
+    c, t0, got, bad = _db(), time.time(), 0, {}
+    try:
+        ready = set(r[0] for r in c.execute("SELECT sym FROM sig_at WHERE done=1"))
+        hist = {r[0]: r[1:] for r in c.execute("SELECT sym, done, at, err FROM sig_hist")}
+        for s in syms:
+            done, at, err = hist.get(s) or (0, 0, "")
+            page = _pager(k, curl, excd, s) if s in ready and not done and not (err and time.time() - at < RETRY) else None
+            if not page:
+                continue
+            err = ""
+            while not done and not err and time.time() - t0 < budget:
+                n, first = c.execute("SELECT COUNT(*), MIN(d) FROM sig_bars WHERE sym=?", (s,)).fetchone()
+                try:
+                    rows = [] if n >= HIST else [r for r in page(datetime.strptime(first, "%Y%m%d").replace(tzinfo=KST) - timedelta(days=1)) if r and r[0] < first]
+                except Exception as e:  # noqa: BLE001
+                    err = bad[s] = str(e)[:140] or "실패"
+                    break
+                c.executemany("INSERT OR IGNORE INTO sig_bars VALUES (?,?,?,?,?,?,?)", [(s,) + r for r in rows])
+                got += len(rows)
+                done = int(not rows)  # 다 모았거나 더 옛날 자료가 없음
+                c.commit()
+            c.execute("INSERT OR REPLACE INTO sig_hist VALUES (?,?,?,?)", (s, done, time.time(), err))
+            c.commit()
+            if "429" in err or time.time() - t0 >= budget:
+                break
+        return got, bad
+    finally:
+        c.close()
+
+
+# ---------------------------------------------------------------- 신호 성적
+def score(rows):
+    """마감된 일봉 → 신호마다 며칠 뒤 등락의 합. 화면에서 여러 종목을 더해 평균을 낸다.
+    {"from", "to", "base": 아무 날, "sig": {신호: 값}}, 값 = {"n": 횟수, "5"·"20": [센 횟수, 등락(%) 합, 오른 횟수], "t": [목표가 있던 횟수, 20일 안에 닿은 횟수]}"""
+    n = len(rows)
+    if n < NEED + HOLD[0]:
+        return None
+    new = lambda: dict({str(h): [0, 0.0, 0] for h in HOLD}, n=0, t=[0, 0])  # noqa: E731
+    base, sig = new(), {code: new() for code in STRATEGIES}
+
+    def add(x, i):
+        x["n"] += 1
+        for h in HOLD:
+            if i + h < n:
+                r, a = (rows[i + h]["c"] / rows[i]["c"] - 1) * 100, x[str(h)]
+                a[0], a[1], a[2] = a[0] + 1, a[1] + r, a[2] + (r > 0)
+    for i in range(NEED - 1, n):
+        add(base, i)
+        for g in evaluate(rows[i - NEED + 1:i + 1]):  # 신호는 최근 NEED일만 보고 정해진다
+            x = sig[g["code"]]
+            add(x, i)
+            if g["target"] and i + HOLD[-1] < n:
+                x["t"][0] += 1
+                x["t"][1] += max(r["h"] for r in rows[i + 1:i + HOLD[-1] + 1]) >= g["target"]
+    for x in [base] + list(sig.values()):
+        for h in HOLD:
+            x[str(h)][1] = round(x[str(h)][1], 3)
+    return {"from": rows[NEED - 1]["d"], "to": rows[-1]["d"], "base": base, "sig": sig}
+
+
+def scores(c, syms):
+    """{종목: score()}. 오늘 봉은 빼고 센다. 일봉이 그대로면 저장해 둔 값을 쓰고, 오래 걸리면 나머지는 다음 갱신 때"""
+    old, t0 = load_json(SCORES, {}) or {}, time.time()
+    out, new = {}, {}
+    for s in syms:
+        today, x = _today(s), old.get(s) or {}
+        n, a, b, total = c.execute("SELECT COUNT(*), MIN(d), MAX(d), TOTAL(c) FROM sig_bars WHERE sym=? AND d<?", (s, today)).fetchone()
+        mark = "%d|%d|%s|%s|%.6g" % (SCORE_VER, n, a, b, total)
+        if x.get("mark") != mark and time.time() - t0 < SCORE_BUDGET:
+            x = {"mark": mark, "v": score([dict(zip("dohlcv", r)) for r in
+                                            c.execute("SELECT d,o,h,l,c,v FROM sig_bars WHERE sym=? AND d<? ORDER BY d", (s, today))])}
+        new[s] = x
+        if x.get("v"):
+            out[s] = x["v"]
+    if new != {s: old[s] for s in new if s in old}:
+        save_json(SCORES, new)
+    return out
 
 
 # ---------------------------------------------------------------- 화면용
@@ -245,7 +338,7 @@ def analyze(rows, live=False):
 
 
 def view(syms):
-    """{"names": 전략 이름·설명, "need", "items": {종목: analyze() 또는 {"err"}}}"""
+    """{"names": 전략 이름·설명, "need", "items": {종목: analyze() 또는 {"err"}, 성적은 "score"}}"""
     c, items = _db(), {}
     try:
         errs = dict(c.execute("SELECT sym, err FROM sig_at"))
@@ -256,6 +349,8 @@ def view(syms):
                 items[s] = analyze(rows, _state(s) == "open" and rows[-1]["d"] == _today(s))
             if errs.get(s):
                 items.setdefault(s, {})["err"] = errs[s]
+        for s, x in scores(c, [s for s in syms if s in items]).items():
+            items[s]["score"] = x
     finally:
         c.close()
     return {"names": STRATEGIES, "need": NEED, "items": items}

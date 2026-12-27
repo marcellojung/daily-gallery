@@ -1,0 +1,9 @@
+/* 투자 탭 '외국인·기관 수급' (invest/flow.js) */
+#iv table.fl-t th[colspan] { text-align: center; border-bottom: 0; } #iv table.fl-t tr:nth-child(2) th:first-child { text-align: right; }
+#iv table.fl-t tr.fl-m td { border-bottom: 2px solid var(--v-ln2, var(--v-ln)); }
+#iv-dt .fl-d .fl-b { width: 44%; text-align: left; padding-right: 0; }
+#iv-dt .fl-d td { vertical-align: middle; }
+#iv-dt .fl-d svg { display: block; width: 100%; height: 34px; margin: 0; }
+#iv-dt .fl-d line { stroke: var(--v-ln2, var(--v-ln)); stroke-width: 1; vector-effect: non-scaling-stroke; }
+#iv-dt .fl-d rect.up { fill: var(--v-up); } #iv-dt .fl-d rect.dn { fill: var(--v-dn); }
+#iv-dt .fl-d rect.hit { fill: transparent; } #iv-dt .fl-d rect.hit.on { fill: var(--v-ink); fill-opacity: .1; }

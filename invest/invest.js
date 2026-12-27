@@ -1153,7 +1153,7 @@
       { title: "가상자산", rows: cfg("crypto").slice(0, 2) }];
     var sb = '<h4 style="margin:2px 0 4px;font-size:11px;color:' + K.soft + '">국내 대형주</h4>' + sectorBars(cfg("basket_kr")) +
       '<h4 style="margin:10px 0 4px;font-size:11px;color:' + K.soft + '">미국 대형주</h4>' + sectorBars(cfg("basket_us"));
-    return '<div id="iv-a"><div class="grid">' + futPanel("c12") +
+    return '<div id="iv-a"><div class="grid">' + (window.MorningView && M ? window.MorningView.panel(M.morning, "c12") : "") + futPanel("c12") +
       panel("WEI", "세계 주요 지수", qtable(ix), { cls: "c7", np: true, ex: "클릭하면 상세" }) +
       panel("MAC", "환율 · 금리 · 원자재 · 코인", qtable(macro), { cls: "c5", np: true }) + "</div></div>" +
       infoPanel() +
@@ -1270,7 +1270,7 @@
       '<div class="c4 stack">' + panel("FX", "환율", miniStrip(["KRW=X", "JPYKRW=X", "EURKRW=X", "CNYKRW=X"])) +
       panel("BRD", "상승·하락 · 업종", marketBreadth() + breadth(b) + sectorBars(b)) + panel("MOV", "등락 상위", movers(b, 5)) + "</div>" +
       panel("OI", "선물 미결제약정 · 국내 지수선물", krOI(), { cls: "c12" }) +
-      watchPanel(["kr"], "c8") + newsPanel("kr", 14, "NWS", "국내 증시 뉴스", "c4") + sigPanel(["kr"], "c12") + "</div>";
+      watchPanel(["kr"], "c8") + newsPanel("kr", 14, "NWS", "국내 증시 뉴스", "c4") + (window.FlowView && M ? window.FlowView.panel(M.flow, watchList("kr").map(function (w) { return [w.symbol, w.name]; }), "c12") : "") + sigPanel(["kr"], "c12") + "</div>";
   }
   function viewUS() {
     var b = cfg("basket_us"), main = ["^GSPC", "^IXIC", "^DJI", "^SOX"];
@@ -1554,7 +1554,7 @@
       '</span><span class="rgi" id="iv-rgi"></span></div><div id="iv-dtc">' + bigChart(sym, 720, 240) + "</div>" +
       "<dl>" + [[q.bn ? "주간 종가" : "전일 종가", f(q.pc)], ["고가", f(q.hi)], ["저가", f(q.lo)], ["거래량", vol(q.vol)], ["52주 최고", f(q.h52)], ["52주 최저", f(q.l52)], ["상태", lightText(q.st)],
         ["기준 시각", kst(q.t, true) + (q.stale ? " (지난 값)" : "")], ["출처", q.src === "kis" ? "한국투자증권" : q.src === "upbit" ? "업비트" : q.src === "ust" ? "미국 재무부 (" + (q.asof || "") + ")" : "Yahoo Finance"],
-        ["차트", q.sk === "d" ? "최근 20거래일 (일별)" : "오늘 일중 (5분)"]].map(function (x) { return "<div><dt>" + x[0] + "</dt><dd" + (x[0] === "차트" ? ' id="iv-rgk"' : "") + ">" + esc(x[1]) + "</dd></div>"; }).join("") + "</dl>" + (window.SigView ? window.SigView.detail(M.signals, sym, sigKit) : "") + (window.AlertView && !fut ? window.AlertView.detail(sym) : "") + (window.CompanyView ? window.CompanyView.detail(sym) : "") +
+        ["차트", q.sk === "d" ? "최근 20거래일 (일별)" : "오늘 일중 (5분)"]].map(function (x) { return "<div><dt>" + x[0] + "</dt><dd" + (x[0] === "차트" ? ' id="iv-rgk"' : "") + ">" + esc(x[1]) + "</dd></div>"; }).join("") + "</dl>" + (window.SigView ? window.SigView.detail(M.signals, sym, sigKit) : "") + (window.AlertView && !fut ? window.AlertView.detail(sym) : "") + (window.FlowView ? window.FlowView.detail(M.flow, sym) : "") + (window.MentionView ? window.MentionView.detail(sym) : "") + (window.CompanyView ? window.CompanyView.detail(sym) : "") +
       '<div class="act">' + (fut ? "" : '<button data-tw class="' + (w ? "on" : "") + '">' + (w ? "★ 관심종목 (빼기)" : "☆ 관심종목에 넣기") + "</button>" +
       '<a href="' + esc(link) + '" target="_blank" rel="noopener">' + (kr ? "네이버 증권 ↗" : coin ? "업비트 ↗" : "Yahoo Finance ↗") + "</a>") + '<span class="hint">Esc 닫기 · 통화 ' + esc(q.cur || "") + "</span></div></div></div>";
     document.body.appendChild(el);

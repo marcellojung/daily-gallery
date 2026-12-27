@@ -61,7 +61,7 @@
     var K = KIT.K(), all = []; sers.forEach(function (s) { s.v.forEach(function (x) { if (x != null) all.push(x); }); });
     if (!all.length) return "";
     var lo = Math.min.apply(null, all), hi = Math.max.apply(null, all); if (zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
-    var pad = (hi - lo) * .12 || Math.abs(hi) * .05 || 1; lo -= pad; hi += pad;
+    var pad = (hi - lo) * .12 || Math.abs(hi) * .05 || 1; lo = lo >= 0 ? Math.max(0, lo - pad) : lo - pad; hi += pad;
     var L = 58, R = 14, T = 10, B = 24, n = labels.length;
     var X = function (i) { return n === 1 ? (L + W - R) / 2 : L + i / (n - 1) * (W - L - R); }, Y = function (v) { return T + (hi - v) / (hi - lo) * (H - T - B); }, g = "";
     for (var k = 0; k <= 4; k++) { var y = lo + (hi - lo) * k / 4; g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(y).toFixed(1) + '" y2="' + Y(y).toFixed(1) + '" stroke="' + K.grid + '"/><text x="' + (L - 8) + '" y="' + (Y(y) + 4).toFixed(1) + '" font-size="11" text-anchor="end" fill="' + K.mute + '">' + f(y) + "</text>"; }
@@ -230,6 +230,9 @@
       panel("BRK", "금융사별", (bs || '<div class="empty-s">기록이 없어요</div>') + lg, { cls: "c4" });
   }
 
+  // 순자산·자산 비중(networth.js)에 넘겨주는 도구
+  function ctx() { return { D: D, sel: sel, won: won, short: short, ml: ml, add: add, chart: chart, legend: legend, inp: inp, btn: btn, act: act, val: val, paint: paint, sure: confirm2 }; }
+
   function inner() {
     if (!KIT.native) return '<div class="pn"><div class="bd"><div class="empty-s" style="padding:50px 10px">내 성과는 맥 앱에서만 볼 수 있어요</div></div></div>';
     if (!D) return '<div class="pn"><div class="bd"><div class="empty-s" style="padding:50px 10px">' + (err ? esc(err) : "기록을 읽는 중…") + "</div></div></div>";
@@ -237,7 +240,7 @@
     var top = '<div class="eco-top pf-top"><span class="seg"><button data-pf="prev" aria-label="앞 달">‹</button><button class="on">' + ml(sel, 1) + '</button><button data-pf="next" aria-label="다음 달"' + (sel >= D.now ? " disabled" : "") + ">›</button></span>" +
       '<div class="pf-row end">' + btn("hide", hide ? "금액 보이기" : "금액 가리기") + (has ? btn("open", "엑셀 올리기", true) : "") + "</div>" + w + "</div>";
     if (!has) return top + '<div class="grid">' + upPanel() + panel("HOW", "이렇게 써요", '<ol class="eco-rule"><li>한 달에 한 번 뱅크샐러드 엑셀을 올려요. 같은 달에 다시 올리면 값이 새로 고쳐져요.</li><li>판 이익(실현손익)과 배당을 적어요.</li><li>목표를 정하면 달마다 얼마나 왔는지, 코스피·S&P500보다 나은지 보여 줘요.</li></ol><div class="ivnote">기록은 이 맥의 <code>data/gallery.db</code>에만 저장돼요.</div>', { cls: "c12" }) + holds() + "</div>";
-    return top + (open || up ? '<div class="grid pf-up">' + upPanel() + "</div>" : "") + cards() + '<div class="grid">' + earnPanel() + charts() + forms() + table() + holds() + "</div>" +
+    return top + (open || up ? '<div class="grid pf-up">' + upPanel() + "</div>" : "") + cards() + '<div class="grid">' + earnPanel() + charts() + (window.NetWorthView ? window.NetWorthView.html(ctx()) : "") + forms() + table() + holds() + "</div>" +
       '<div class="foot">번 돈 = 실현손익 + 배당 · 이 달 손익 = 평가손익 변화 + 실현손익 + 배당 · 월 수익률 = 이 달 손익 ÷ (지난 평가금액 + 더 넣은 돈의 절반) · 증권사에 넣어 두고 투자하지 않은 예수금은 엑셀의 투자현황에 없으면 빠져요(직접 넣기로 더할 수 있어요) · 기록은 이 맥의 <code>data/gallery.db</code>에만 저장돼요</div>';
   }
 
@@ -275,6 +278,7 @@
   function here(e) { return e.target.closest && e.target.closest("#iv-pf"); }
   document.addEventListener("click", function (e) {
     if (!here(e) || !D) return;
+    if (window.NetWorthView && window.NetWorthView.click(e, ctx())) return;
     var b = e.target.closest("[data-pf]"), k = b && b.getAttribute("data-pf"), x;
     if (k === "hide") { hide = !hide; try { localStorage.setItem("dailyGallery.perfHide", hide ? "1" : "0"); } catch (er) {} paint(); }
     else if (k === "open") { open = true; paint(); x = document.getElementById("pf-drop"); if (x) x.scrollIntoView({ block: "center" }); }
@@ -309,6 +313,7 @@
   document.addEventListener("change", function (e) {
     if (!here(e)) return;
     if (e.target.id === "pf-file" && e.target.files[0]) { read(e.target.files[0]); return; }
+    if (e.target.hasAttribute("data-nw-cls")) { window.NetWorthView.change(e, ctx()); return; }
     var k = e.target.getAttribute("data-pf-br");
     if (k && up) { up.skip = up.skip.filter(function (x) { return x !== k; }); if (!e.target.checked) up.skip.push(k); paint(); }
     if (e.target.id === "pf-upym" && up) { up.moved = e.target.value !== up.ym; paint(); }
@@ -320,7 +325,7 @@
   });
   document.addEventListener("keydown", function (e) {
     if (e.key !== "Enter" || e.isComposing || !here(e) || e.target.tagName !== "INPUT") return;
-    var f = e.target.closest(".pf-form"), b = f && f.querySelector(".pf-b.on"); if (b) { e.preventDefault(); b.click(); }
+    var f = e.target.closest(".pf-form"), r = e.target.closest(".nw-t tr"), b = f ? f.querySelector(".pf-b.on") : r && r.querySelector("[data-nw=save]"); if (b) { e.preventDefault(); b.click(); }
   });
   ["dragover", "dragleave", "drop"].forEach(function (t) {
     document.addEventListener(t, function (e) {

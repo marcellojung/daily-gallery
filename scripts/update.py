@@ -176,6 +176,12 @@ def covered(now):
         return False
 
 
+def morning_done(now):
+    """오늘 첫 자동 수집이 끝났는지. 첫 시각 전이면 covered()는 어제 저녁 몫을 보므로 따로 막는다"""
+    h, m = min(update_slots())
+    return now >= now.replace(hour=h, minute=m, second=0, microsecond=0) and covered(now)
+
+
 UPGRADE_TRIES = 2    # '자막이 정말 없음'으로 확인되면 몇 번까지 다시 볼지 (429·네트워크 문제는 세지 않음)
 TRIED_PATH = os.path.join(DATA_DIR, "transcript_tried.json")
 
@@ -336,6 +342,19 @@ def main():
     ap.add_argument("--target", default="youtube", choices=["youtube", "retry", "rebuild", "subs", "summarize"],
                     help="youtube: 새 영상 확인·요약·페이지 갱신(기본) / retry: 실패한 채널만 다시 수집 / rebuild: 페이지·DB만 다시 만들기 / subs: 설명 기반 요약의 자막 다시 받기")
     args = ap.parse_args()
+    code = work(args)
+    if args.source == "schedule":
+        try:  # 아침 수집이 끝났으면 내 종목 브리핑 (하루 한 번)
+            import morning
+            line = morning.run_if_due(morning_done(now_kst()), lambda: wait_online(60))
+            if line:
+                print("%s %s" % (now_kst().strftime("[%Y-%m-%d %H:%M:%S]"), line), flush=True)
+        except Exception as exc:
+            print("내 종목 브리핑 실패: %s" % exc, flush=True)
+    return code
+
+
+def work(args):
     ensure_dirs()
 
     if args.source == "schedule":

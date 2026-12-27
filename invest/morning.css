@@ -1,0 +1,15 @@
+/* 투자 탭 종합 '내 종목 브리핑' (invest/morning.js) */
+#iv .mo-g { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 10px; padding: 4px 10px 2px; }
+#iv .mo-c { border: 1px solid var(--v-ln); border-radius: 12px; padding: 10px 12px; cursor: pointer; min-width: 0; }
+#iv .mo-c:hover { border-color: var(--v-ln2, var(--v-ln)); }
+#iv .mo-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+#iv .mo-h b { font-size: 14px; color: var(--v-ink); } #iv .mo-h span { font: 600 13.5px "Inter Tight", sans-serif; }
+#iv .mo-h span.big { padding: 1px 8px; border-radius: 999px; } #iv .mo-h .big.up { background: rgba(var(--v-up-rgb), .13); } #iv .mo-h .big.dn { background: rgba(var(--v-dn-rgb), .18); }
+#iv .mo-h small { color: var(--v-mute); font-size: 12px; }
+#iv .mo-c ul { list-style: none; margin: 6px 0 0; padding: 0; }
+#iv .mo-c li { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; font-size: 12.5px; line-height: 1.5; color: var(--v-soft); }
+#iv .mo-c li i { flex: none; width: 36px; font-style: normal; font-size: 11.5px; color: var(--v-mute); }
+#iv .mo-c li span { min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+#iv .mo-c li.sig span, #iv .mo-c li.alert span { color: var(--v-hi); font-weight: 600; } #iv .mo-c li.more span { padding-left: 44px; color: var(--v-mute); }
+#iv .mo-c li a { color: inherit; text-decoration: none; } #iv .mo-c li a:hover { text-decoration: underline; } #iv .mo-c li small { color: var(--v-mute); }
+#iv .mo-q { cursor: pointer; white-space: nowrap; } #iv .mo-q b { font-weight: 500; }

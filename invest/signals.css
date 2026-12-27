@@ -5,6 +5,7 @@
 #iv .sgw { overflow-x: auto; }
 #iv table.sgt th.l, #iv table.sgt td.l { text-align: left; }
 #iv table.sgt .mt { color: var(--v-mute); }
+#iv .sgh { margin: 16px 10px 4px; font-size: 13.5px; color: var(--v-hi); } #iv .sgh small { color: var(--v-mute); font-weight: 400; font-size: 12px; }
 #iv-dt .sgd { margin-top: 14px; border-top: 1px solid var(--v-ln); padding-top: 10px; }
 #iv-dt .sgd h4 { margin: 0 0 6px; font-size: 13.5px; color: var(--v-hi); } #iv-dt .sgd small { color: var(--v-mute); font-weight: 400; font-size: 12px; }
 #iv-dt .sgd > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 4px 0; font-size: 13px; }
