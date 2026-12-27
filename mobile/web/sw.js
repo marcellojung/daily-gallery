@@ -1,6 +1,6 @@
 /* 인터넷이 되면 새것을, 안 되면 마지막으로 받은 것을 보여 준다. 저장하는 자료도 암호화된 그대로다 */
 const CACHE = "dg-mobile-v2";
-const SHELL = ["./", "app.css", "app.js", "manifest.webmanifest", "icon-192.png"];
+const SHELL = ["./", "app.css", "topics.js", "app.js", "manifest.webmanifest", "icon-192.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

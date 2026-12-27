@@ -42,7 +42,7 @@ STATE = os.path.join(HERE, ".state.json")
 KEY_FILE = os.path.join(HERE, ".key")
 AGENT = "local.dailygallery.mobile"
 AGENT_FILE = os.path.expanduser("~/Library/LaunchAgents/%s.plist" % AGENT)
-APP_FILES = ("index.html", "app.css", "app.js", "sw.js", "brief.html", "manifest.webmanifest",
+APP_FILES = ("topics.js", "index.html", "app.css", "app.js", "sw.js", "brief.html", "manifest.webmanifest",
              "icon-180.png", "icon-192.png", "icon-512.png", "README.md")
 KEEP_DAYS = 14   # 지난 신문·인포그래픽을 폰에서 볼 수 있는 날수
 EVERY = 1800     # 새 시세를 받아 올리는 간격(초)
@@ -164,8 +164,8 @@ def newspaper(day):
     n = load_js("newsstand/%s.js" % day)
 
     def art(a):
-        row = pick(a, ("title", "source", "url", "t"))
-        row["related"] = [pick(r, ("title", "source", "url")) for r in (a.get("related") or [])[:4]]
+        row = pick(a, ("title", "title_orig", "source", "url", "t"))
+        row["related"] = [pick(r, ("title", "title_orig", "source", "url")) for r in (a.get("related") or [])[:4]]
         return row
 
     return {
@@ -173,14 +173,14 @@ def newspaper(day):
         "front": [art(a) for a in n.get("front") or []],
         "sections": [{"key": s.get("key"), "name": s.get("name"), "items": [art(a) for a in s.get("items") or []]}
                      for s in n.get("sections") or []],
-        "trends": [{"term": t.get("term"), "traffic": t.get("traffic"),
-                    "news": [pick(a, ("title", "source", "url")) for a in (t.get("news") or [])[:3]]}
+        "trends": [{"term": t.get("term"), "term_orig": t.get("term_orig"), "traffic": t.get("traffic"),
+                    "news": [pick(a, ("title", "title_orig", "source", "url")) for a in (t.get("news") or [])[:3]]}
                    for t in n.get("trends") or []],
     }
 
 
 def notes():
-    keys = ("id", "text", "quote", "status", "created_at", "source_type", "source_id", "source_title", "source_url")
+    keys = ("id", "text", "quote", "status", "remind_on", "created_at", "source_type", "source_id", "source_title", "source_url")
     return {"items": [pick(n, keys) for n in load_js("notes.js")]}
 
 
@@ -279,7 +279,8 @@ def build(site, key, old, items):
     box = os.path.join(site, "d")
     os.makedirs(box, exist_ok=True)
     for f in APP_FILES:
-        shutil.copyfile(os.path.join(WEB, f), os.path.join(site, f))
+        source = os.path.join(ROOT, "newsstand", f) if f == "topics.js" else os.path.join(WEB, f)
+        shutil.copyfile(source, os.path.join(site, f))
     open(os.path.join(site, ".nojekyll"), "w").close()
     mark = hashlib.sha256(b"mark" + key).hexdigest()  # 열쇠가 바뀌면 모두 다시
     new = {}

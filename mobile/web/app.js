@@ -146,7 +146,7 @@
   $("sh-ok").onclick = function () {
     var t = $("sh-text").value.trim(); if (!t) { $("sh-text").focus(); return; }
     $("sheet").close();
-    act(Object.assign({ op: "note", text: t, at: new Date().toISOString() }, src), "아이디어를 추가했어요");
+    act(Object.assign({ op: "note", text: t, remind_on: $("sh-date").value, at: new Date().toISOString() }, src), "아이디어를 추가했어요");
   };
 
   // ------------------------------------------------------------ 받기
@@ -373,6 +373,29 @@
           }).join("") + "</details>" : "");
       }).join("") + "</div>";
     };
+    var search = '<div class="find topic"><input id="news-q" maxlength="80" type="search" aria-label="뉴스 주제" placeholder="지난 호까지 주제 검색" value="' +
+      esc(ui.topic || "") + '"><button type="button" id="news-go">검색</button></div>';
+    if (ui.topic) {
+      view.innerHTML = search + '<button type="button" class="more" id="news-close">지면으로 돌아가기</button>' +
+        '<div id="news-results" role="status">지난 호를 검색하고 있어요…</div>';
+      var target = $("news-results");
+      Promise.all(dates.map(function (date) {
+        if (date === data.news.date) return data.news;
+        var key = "news-" + date;
+        return data[key] || load(key).catch(function () { return null; });
+      })).then(function (issues) {
+        if (!target.isConnected) return;
+        var available = issues.filter(Boolean), groups = window.newsByTopic(available, ui.topic);
+        target.innerHTML = '<p class="meta">‘' + esc(ui.topic) + '’ · 기사 ' +
+          groups.reduce(function (sum, g) { return sum + g.items.length; }, 0) + '건 · 검색한 신문 ' + available.length + '/' + dates.length + '개 호</p>' +
+          (groups.length ? groups.map(function (g) {
+            return '<h2>' + esc(dayName(g.date)) + '</h2>' + arts(g.items.map(function (a) {
+              return Object.assign({}, a, {related: []});
+            }));
+          }).join("") : '<p class="empty">다른 주제나 매체명으로 찾아보세요.</p>');
+      });
+      return;
+    }
     var h = '<div class="paper">' + step(dates[i - 1], "지난 호", "M15 5l-7 7 7 7") + "<div><b>" + esc(dayName(n.date)) + '</b><br><span class="meta">제' + esc(n.no) + "호 · " + esc(hm(n.built_at)) + " 발행</span></div>" + step(dates[i + 1], "다음 호", "M9 5l7 7-7 7") + "</div>";
     h += '<div class="chips">' + [["front", "1면"]].concat(n.sections.map(function (s) { return [s.key, s.name]; }), n.trends.length ? [["trend", "뜨는 검색어"]] : [])
       .map(function (s) { return '<button type="button" data-jump="s-' + esc(s[0]) + '">' + esc(s[1]) + "</button>"; }).join("") + "</div>";
@@ -383,7 +406,7 @@
         return '<a class="art"' + out(a.url) + ">" + esc(a.title) + ' <span class="meta">' + esc(a.source) + "</span></a>";
       }).join("") + "</details>";
     }).join("") + "</div>";
-    view.innerHTML = h;
+    view.innerHTML = search + h;
   }
 
   // ------------------------------------------------------------ 요약
@@ -429,14 +452,21 @@
 
   // ------------------------------------------------------------ 아이디어
   function ideas() {
+    var today = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+    var due = function (n) { return n.remind_on && n.remind_on <= today; };
+    var reminder = function (n) {
+      if (!n.remind_on || n.status === "done") return "";
+      return '<div class="meta remind">' + (due(n) ? "다시 볼 때예요" : "다시 볼 날") + " · " + esc(n.remind_on) + "</div>";
+    };
     var card = function (n) {
       var src = n.source_title ? (n.source_type === "video" && n.source_id ? '<a href="#item/' + esc(n.source_id) + '">' : n.source_url ? "<a" + out(n.source_url) + ">" : "<a>") + esc(n.source_title) + "</a>" : "";
-      return '<div class="idea' + (n.status === "done" ? " done" : "") + '"><p>' + esc(n.text) + "</p>" + (n.quote ? "<q>" + esc(n.quote) + "</q>" : "") + src + '<div class="meta">' + esc(when(n.created_at)) + "</div></div>";
+      return '<div class="idea' + (n.status === "done" ? " done" : "") + '">' + reminder(n) + '<p>' + esc(n.text) + "</p>" + (n.quote ? "<q>" + esc(n.quote) + "</q>" : "") + src + '<div class="meta">' + esc(when(n.created_at)) + "</div></div>";
     };
     var wait = outbox.filter(function (a) { return a.op === "note"; }).reverse().map(function (a) {
-      return '<div class="idea"><p>' + esc(a.text) + "</p>" + (a.quote ? "<q>" + esc(a.quote) + "</q>" : "") + (a.source_title ? '<span class="meta">' + esc(a.source_title) + "</span>" : "") + '<div class="meta">' + (a.sent ? "보냈어요. 맥이 켜지면 반영돼요" : "인터넷이 되면 보내요") + "</div></div>";
+      return '<div class="idea">' + reminder(a) + '<p>' + esc(a.text) + "</p>" + (a.quote ? "<q>" + esc(a.quote) + "</q>" : "") + (a.source_title ? '<span class="meta">' + esc(a.source_title) + "</span>" : "") + '<div class="meta">' + (a.sent ? "보냈어요. 맥이 켜지면 반영돼요" : "인터넷이 되면 보내요") + "</div></div>";
     });
     var open = data.notes.items.filter(function (n) { return n.status !== "done"; }), done = data.notes.items.filter(function (n) { return n.status === "done"; });
+    open.sort(function (a, b) { return Number(!!due(b)) - Number(!!due(a)); });
     view.innerHTML = ideaBtn({ source_type: "free" }, "새 아이디어 적기") + "<h2>진행 중<small>" + (open.length + wait.length) + "</small></h2>" + (wait.concat(open.map(card)).join("") || '<p class="empty">적어 둔 아이디어가 없어요</p>') +
       (done.length ? "<h2>완료<small>" + done.length + "</small></h2>" + done.map(card).join("") : "");
   }
@@ -539,11 +569,15 @@
   });
   view.addEventListener("click", function (e) {
     var b = e.target.closest("button"); if (!b) return;
+    if (b.id === "news-go" || b.id === "news-close") {
+      ui.topic = b.id === "news-close" ? "" : $("news-q").value.trim();
+      redraw(); return;
+    }
     if (b.dataset.jump) { var t = $(b.dataset.jump); if (t) scrollTo({ top: t.getBoundingClientRect().top + scrollY - $("top").offsetHeight - 4, behavior: "smooth" }); }
     else if (b.dataset.filter) { ui.filter = b.dataset.filter; ui.shown = 30; feed(); }
     else if (b.id === "more") { ui.shown += 30; $("posts").innerHTML = posts(); }
     else if (b.dataset.idea) {
-      src = srcs[b.dataset.idea]; $("sh-text").value = ""; $("sh-src").textContent = src.quote || src.source_title || ""; $("sheet").showModal(); $("sh-text").focus();
+      src = srcs[b.dataset.idea]; $("sh-text").value = ""; $("sh-date").value = ""; $("sh-src").textContent = src.quote || src.source_title || ""; $("sheet").showModal(); $("sh-text").focus();
     } else if (b.dataset.star) toggleWatch(b.dataset.star, b.dataset.n, b.dataset.m);
     else if (b.dataset.mark) {
       var on = b.getAttribute("aria-pressed") !== "true", seen = b.dataset.mark === "seen";
@@ -552,6 +586,9 @@
     else if (b.id === "skip") enter();
     else if (b.id === "copy") navigator.clipboard.writeText(location.href).then(function () { b.textContent = "복사했어요"; }, function () { b.textContent = "주소창을 눌러 직접 복사해 주세요"; });
     else if (b.id === "kgo") { b.disabled = true; useKey($("k").value).then(enter, function (x) { $("kerr").textContent = x.message; b.disabled = false; }); }
+  });
+  view.addEventListener("keydown", function (e) {
+    if (e.target.id === "news-q" && e.key === "Enter" && !e.isComposing) { e.preventDefault(); $("news-go").click(); }
   });
   view.addEventListener("input", function (e) {
     if (e.target.id === "find") { ui.find = e.target.value; $("hits").innerHTML = hits(); return; }

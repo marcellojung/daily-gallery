@@ -64,7 +64,7 @@ def text(a, k, n):
 
 
 def do_note(a):
-    keys = (("text", 5000), ("source_type", 20), ("source_id", 80), ("source_title", 300), ("source_url", 2000), ("quote", 1000))
+    keys = (("text", 5000), ("remind_on", 10), ("source_type", 20), ("source_id", 80), ("source_title", 300), ("source_url", 2000), ("quote", 1000))
     req = {k: text(a, k, n) for k, n in keys}
     if len(req["source_url"]) > 300:  # db.py가 300자에서 자르면 깨진 주소가 되니 아예 뺀다
         req["source_url"] = ""
