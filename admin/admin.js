@@ -302,7 +302,11 @@
       '</span><span class="ad-sp"></span><button class="ad-btn" data-ad="status"' + (busy.status || !native ? " disabled" : "") + '><span class="spin"></span>↻ 상태 새로고침</button></div>' +
       '<div class="ad-views"><a href="#admin" class="' + (v === "main" ? "on" : "") + '">대시보드</a><a href="#admin/data" class="' + (v === "data" ? "on" : "") + '">데이터 관리</a><a href="#admin/subscriptions" class="' + (v === "subscriptions" ? "on" : "") + '">구독 관리</a></div>';
     if (native && v === "subscriptions") {
-      if ($("ad-subscriptions")) return;
+      if ($("ad-subscriptions")) {
+        var refresh = main.querySelector('[data-ad="status"]');
+        if (refresh) refresh.disabled = !!busy.status;
+        return;
+      }
       main.innerHTML = '<div id="ad">' + head + '<div id="ad-subscriptions"></div></div>';
       subscriptions($("ad-subscriptions"));
       return;
@@ -379,7 +383,8 @@
     if (a) {
       var w = a.getAttribute("data-ad");
       if (w === "status" && view() === "subscriptions") {
-        if (!$("ad-subscriptions").querySelector("input:disabled")) subscriptions($("ad-subscriptions"));
+        var root = $("ad-subscriptions");
+        if (root && !root.querySelector("input:disabled")) subscriptions(root);
       } else if (w === "status") loadStatus();
       else if (w === "save") save();
       else if (w === "revert") { draft = {}; fieldErr = {}; paint(); }

@@ -234,8 +234,10 @@
 
   document.addEventListener("click", function (e) {
     if (!onTab()) return;
-    if (e.target.closest("[data-ns-close], [data-ns-edition]")) {
-      topic = ""; paint(); return;
+    var edition = e.target.closest("[data-ns-edition]");
+    if (edition && edition.hash !== location.hash) return;  // 해시를 바꾼 뒤 새 호를 그린다.
+    if (edition || e.target.closest("[data-ns-close]")) {
+      e.preventDefault(); topic = ""; paint(); window.scrollTo(0, 0); return;
     }
     var g = e.target.closest("[data-ns-go]");
     if (g && !g.disabled) { var d = g.getAttribute("data-ns-go"); if (d) location.hash = "#news/" + d; return; }

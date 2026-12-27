@@ -33,8 +33,8 @@ import json
 import re
 import os
 import sqlite3
-from datetime import date
 import sys
+from datetime import date
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import DATA_DIR, ROOT, ensure_dirs, now_kst, settings  # noqa: E402
@@ -269,8 +269,12 @@ def note_op(con, req):
     op = req.get("op")
     now = _now()
     reminder = req.get("remind_on", "")
-    if reminder and (not isinstance(reminder, str) or date.fromisoformat(reminder).isoformat() != reminder):
-        raise ValueError("다시 볼 날짜를 확인해 주세요")
+    if reminder != "":
+        try:
+            if date.fromisoformat(reminder).isoformat() != reminder:
+                raise ValueError
+        except (TypeError, ValueError):
+            raise ValueError("다시 볼 날짜를 확인해 주세요") from None
     if op == "add":
         text = _clean(req.get("text"), NOTE_MAX).strip()
         if not text:

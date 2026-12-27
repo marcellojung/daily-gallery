@@ -1,5 +1,6 @@
 import os
 import sqlite3
+from contextlib import closing
 import tempfile
 import unittest
 from datetime import datetime
@@ -16,7 +17,7 @@ class ReminderTest(unittest.TestCase):
             m = patch.object(db, name, val)
             m.start()
             self.addCleanup(m.stop)
-        with sqlite3.connect(db.DB_PATH) as old:
+        with closing(sqlite3.connect(db.DB_PATH)) as old, old:
             old.executescript(db.SCHEMA)
             old.execute("INSERT INTO notes (text) VALUES ('기존 메모')")
         self.c = db.connect()
@@ -45,8 +46,9 @@ class ReminderTest(unittest.TestCase):
         self.assertEqual(run(16), 0)
 
     def test_add(self):
-        with self.assertRaises(ValueError):
-            self.change(remind_on='2026-02-30')
+        for bad in ['2026-02-30', '20260203', None, 0]:
+            with self.assertRaisesRegex(ValueError, '다시 볼 날짜'):
+                self.change(remind_on=bad)
         with self.c:
             n = db.note_op(self.c, dict(op='add', text='메모', remind_on='2026-12-01'))['note']
         self.assertEqual(n['remind_on'], '2026-12-01')
