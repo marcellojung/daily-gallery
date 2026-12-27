@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src https: data:">
+<title>시황 인포그래픽</title>
+</head>
+<body style="background:#1a0f1f">
+<script>
+/* 인포그래픽은 스크립트로 그리는 페이지라 따로 떼어 둔 이 틀 안에서만 그린다.
+   앱이 sandbox로 열었을 때(origin이 "null")만 동작해서, 여기서 도는 스크립트는 앱의 열쇠에 닿지 못한다 */
+if (self.origin === "null" && parent !== self) {
+  addEventListener("message", function (e) {
+    if (e.source !== parent || typeof e.data !== "string") return;
+    document.open(); document.write(e.data); document.close();
+  });
+  parent.postMessage("brief-ready", "*");
+}
+</script>
+</body>
+</html>
