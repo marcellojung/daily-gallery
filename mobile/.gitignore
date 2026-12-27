@@ -1,0 +1,15 @@
+# 폰에서 자료를 푸는 열쇠와 그 QR — 절대 올리지 않기
+.key
+.qr.png
+# 폰이 동작을 보낼 때 쓰는 GitHub 토큰
+.token
+# 올릴 파일을 모으는 곳(따로 된 저장소)과 실행 기록
+.site/
+.state.json
+.tick.json
+.done.json
+.inbox/
+*.tmp
+.lock
+publish.log
+__pycache__/
