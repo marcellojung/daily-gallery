@@ -28,6 +28,7 @@ import zipfile
 from datetime import timedelta
 
 import db
+import networth
 from common import DATA_DIR, now_kst
 
 INBOX = os.path.join(DATA_DIR, "banksalad")
@@ -48,6 +49,7 @@ CREATE TABLE IF NOT EXISTS perf_log (
   added INTEGER, changed INTEGER, same INTEGER, removed INTEGER, value INTEGER);
 CREATE TABLE IF NOT EXISTS perf_meta (k TEXT PRIMARY KEY, v TEXT);
 """
+TOTAL = re.compile(r"^(총계|합계|총\s*합|소계|계$|총\s*\d+\s*개$)")  # 상품이 아니라 합계 줄
 INDEX = {"^KS11": "코스피", "^GSPC": "S&P500"}
 _YM = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$").match
 
@@ -307,7 +309,7 @@ def read_excel(data, pw=""):
                 break
             continue
         blank = 0
-        if re.match(r"^(총계|합계|총\s*합|소계|계)$", name) or any(re.match(r"^(총계|합계|총\s*합|소계)", v) for v in vals):
+        if TOTAL.match(name) or any(re.match(r"^(총계|합계|총\s*합|소계)", v) for v in vals):
             continue
         kind, broker = r.get(col.get("kind"), "") or kind, r.get(col.get("broker"), "") or broker
         if not name or value is None:
@@ -548,7 +550,8 @@ def bench():
 
 # ---------------------------------------------------------------- 계산
 def build(c):
-    holds = [dict(r) for r in c.execute("SELECT ym,broker,name,kind,principal,value,src FROM perf_hold ORDER BY ym, value DESC")]
+    holds = [dict(r) for r in c.execute("SELECT ym,broker,name,kind,principal,value,src FROM perf_hold ORDER BY ym, value DESC")
+             if r["value"] or not TOTAL.match(r["name"])]  # 전에 합계 줄까지 읽어 둔 것은 보이지 않게
     extra = {r["ym"]: dict(r) for r in c.execute("SELECT * FROM perf_month")}
     goals = {r["ym"]: (r["value"], r["src"]) for r in c.execute("SELECT * FROM perf_goal ORDER BY ym")}
     idx = {}
@@ -593,7 +596,7 @@ def build(c):
     logs = [dict(r) for r in c.execute("SELECT * FROM perf_log ORDER BY id DESC LIMIT 8")]
     return {"ok": True, "months": out, "earn": earn, "holds": holds, "goals": [{"ym": y, "value": v, "src": s} for y, (v, s) in goals.items()],
             "extra": {y: {"realized": x["realized"], "dividend": x["dividend"], "memo": x["memo"]} for y, x in extra.items()},
-            "plan": _meta(c, "plan"), "logs": logs, "bench_err": _meta(c, "bench_err", "") or "", "now": now_kst().strftime("%Y-%m")}
+            "nw": networth.view(c, sorted({h["name"] for h in holds})), "plan": _meta(c, "plan"), "logs": logs, "bench_err": _meta(c, "bench_err", "") or "", "now": now_kst().strftime("%Y-%m")}
 
 
 def handle(req):
@@ -608,6 +611,8 @@ def handle(req):
             return bench()
         c = _con()
         try:
+            if s.startswith("nw-"):  # 순자산·자산 비중
+                networth.handle(c, s, req, _won, PerfError)
             return build(c)
         finally:
             c.close()

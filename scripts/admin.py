@@ -376,6 +376,12 @@ def handle(req):
     if op == "company":  # 투자 탭 종목 상세 실적·공시 — scripts/company.py
         import company
         return company.handle(req)
+    if op == "flow":  # 투자 탭 종목 상세 외국인·기관 수급 — scripts/flow.py
+        import flow
+        return flow.handle(req)
+    if op == "morning":  # 투자 탭 내 종목 브리핑 다시 만들기 — scripts/morning.py
+        import morning
+        return morning.handle(req)
     if op == "run":
         r = run(req.get("what"))
         r["status"] = status()

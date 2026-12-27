@@ -1,0 +1,15 @@
+/* 투자 탭 '내 성과' 순자산·자산 비중 (invest/networth.js) */
+#iv .nw-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 10px 24px; margin-bottom: 10px; }
+#iv .nw-top > div:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; } #iv .nw-top small { font-size: 12px; color: var(--v-mute); }
+#iv .nw-top > div:first-child > b { font-size: 26px; color: var(--v-ink); } #iv .nw-top em { font-style: normal; font-size: 13px; margin-left: 2px; color: var(--v-soft); } #iv .nw-top span { font-size: 13px; }
+#iv .nw-eq { display: flex; flex-wrap: wrap; gap: 4px 8px; color: var(--v-soft); } #iv .nw-eq b { color: var(--v-ink); } #iv .nw-eq i { font-style: normal; color: var(--v-mute); }
+#iv .nw-in { white-space: nowrap; text-align: right; } #iv .nw-in input { width: 122px; text-align: right; font: 500 13px "Inter Tight", sans-serif; color: var(--v-ink); background: transparent; border: 1px solid var(--v-ln); border-radius: 8px; padding: 4px 8px; }
+#iv .nw-in input:focus { outline: none; border-color: var(--v-hi); } #iv .nw-m .nw-in input { width: 56px; } #iv .nw-in em { font-style: normal; font-size: 12px; color: var(--v-mute); margin-left: 4px; }
+#iv .nw-t { width: 100%; } #iv .nw-t td.x { white-space: nowrap; } #iv .nw-add { margin-top: 12px; border-top: 1px solid var(--v-ln); padding-top: 12px; }
+#iv .nw-add select, #iv .nw-c select { font: 13px "Noto Sans KR", sans-serif; color: var(--v-ink); background: transparent; border: 1px solid var(--v-ln); border-radius: 8px; padding: 6px 8px; } #iv .nw-add select { width: 100%; }
+#iv .nw-m { width: 100%; } #iv .nw-m .l { text-align: left; } #iv .nw-b { width: 34%; min-width: 120px; }
+#iv .nw-b div { position: relative; height: 10px; border-radius: 4px; background: var(--deep); } #iv .nw-b i { display: block; height: 100%; min-width: 1px; border-radius: 0 4px 4px 0; background: var(--up); }
+#iv .nw-b u { position: absolute; top: -4px; width: 2px; height: 18px; margin-left: -1px; border-radius: 1px; background: var(--v-ink); box-shadow: 0 0 0 2px var(--v-p); }
+#iv .nw-act { margin-top: 12px; } #iv .nw-sp { flex: 1; } #iv .nw-act .pf-f { width: 220px; }
+#iv .nw-c { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 6px 18px; } #iv .nw-c label { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 13px; color: var(--v-soft); }
+#iv .nw-c label.q span { color: var(--v-hi); } #iv .nw-c span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
