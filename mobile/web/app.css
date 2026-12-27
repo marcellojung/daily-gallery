@@ -207,3 +207,16 @@ details .more { width: calc(100% - 28px); margin: 0 14px 14px; }
 .sh-when { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:10px 0; }
 #sh-date { background:var(--bg); border:1px solid var(--ln); padding:8px; border-radius:10px; min-height:44px; }
 .idea .remind { color:var(--hi); font-weight:600; margin-bottom:6px; }
+.paper button { width: 44px; height: 44px; padding: 11px; border: 0; background: none; color: inherit; }
+.paper button:disabled { opacity: .25; }
+.find.todos { grid-template-columns: minmax(0, 1fr) auto auto; margin-bottom: 18px; }
+.find.todos select { max-width: 124px; padding-left: 10px; padding-right: 6px; }
+#todo-go { background: var(--up); color: var(--on); border: 0; border-radius: 12px; padding: 0 14px; font-weight: 600; }
+.todo { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 11px 14px; border: 0; border-top: 1px solid var(--ln); background: none; color: inherit; font: inherit; text-align: left; }
+.todo:first-child { border-top: 0; }
+.todo > span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .todo .meta { display: block; }
+.todo i { flex: none; width: 24px; height: 24px; border: 1.5px solid var(--soft); border-radius: 50%; display: grid; place-items: center; }
+.todo i svg { width: 15px; height: 15px; opacity: 0; stroke-width: 3; }
+.todo[aria-pressed="true"] i { background: var(--up); border-color: var(--up); color: var(--on); } .todo[aria-pressed="true"] i svg { opacity: 1; }
+.todo[aria-pressed="true"] > span { color: var(--soft); text-decoration: line-through; }
+.none { margin: 0; padding: 14px; color: var(--soft); }

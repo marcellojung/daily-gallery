@@ -12,7 +12,9 @@ import json
 import os
 import re
 import subprocess
+import time
 import zlib
+from datetime import date
 
 import publish as pub
 
@@ -21,6 +23,7 @@ TOKEN = os.path.join(pub.HERE, ".token")
 WORK = os.path.join(pub.HERE, ".inbox")
 FILE_RE = re.compile(r"^act-(\d{13}-[0-9a-f]{8})\.bin$")
 VIDEO_RE = re.compile(r"^[A-Za-z0-9_-]{6,80}$")
+TODO_RE = re.compile(r"^t_[A-Za-z0-9_]{1,40}$")
 SYMBOL_RE = re.compile(r"^[A-Za-z0-9.^=\-]{1,24}$")
 MAX_BYTES, MAX_FILES = 64 * 1024, 200
 
@@ -95,7 +98,44 @@ def do_watch(op, already):
     return do
 
 
-OPS = {"note": do_note, "seen": mark("watch"), "like": mark("like"),
+def save_todo(req):
+    _, out, _ = run("db.py", ["leave"], req)
+    res = json.loads(out or "{}")
+    return "" if res.get("ok") else str(res.get("error") or "저장하지 못했어요")[:200]
+
+
+def day_of(a, k):
+    """날짜면 date, 비었으면 None. 이상한 값이면 ValueError"""
+    v = text(a, k, 10)
+    return date.fromisoformat(v) if v else None
+
+
+def do_todo_add(a):
+    words = " ".join(text(a, "text", 120).split())
+    try:
+        due, week = day_of(a, "due"), day_of(a, "week")
+    except ValueError:
+        return "날짜를 알아볼 수 없어요"
+    if not TODO_RE.match(text(a, "todo", 60)) or not words or bool(due) == bool(week) or (week and week.weekday()):
+        return "할 일을 알아볼 수 없어요"
+    at = int(a["id"][:13])  # 폰에서 적은 시각 = 적은 순서
+    return save_todo({"id": a["todo"], "data": {
+        "_id": a["todo"], "_t": int(time.time() * 1000), "text": words, "phase": "week", "done": False, "order": at,
+        "due": due.isoformat() if due else None, "week": week.isoformat() if week else None}})
+
+
+def do_todo_done(a):
+    if not TODO_RE.match(text(a, "todo", 60)):
+        return "할 일을 알아볼 수 없어요"
+    on = a.get("on") is True
+    try:
+        day = day_of(a, "date") or date.today()
+    except ValueError:
+        day = date.today()
+    return save_todo({"id": a["todo"], "patch": {"done": on, "doneAt": day.isoformat() if on else None}})
+
+
+OPS = {"note": do_note, "todo-add": do_todo_add, "todo-done": do_todo_done, "seen": mark("watch"), "like": mark("like"),
        "watch-add": do_watch("watch-add", "이미 관심종목에"), "watch-remove": do_watch("watch-remove", "관심종목에 없어요")}
 
 

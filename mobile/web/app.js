@@ -3,9 +3,9 @@
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
   var view = $("view");
-  var data = {};            // 받은 자료: market, feed, bodies, notes, news, news-<날짜>, briefs, brief-<날짜>
+  var data = {};            // 받은 자료: market, feed, bodies, notes, todo, news, news-<날짜>, briefs, brief-<날짜>
   var saved = false;        // 인터넷이 안 돼서 저장해 둔 자료를 보고 있는지
-  var ui = { filter: "new", ch: "", q: "", shown: 30, scroll: {}, find: "", topic: "", typed: "" };
+  var ui = { filter: "new", ch: "", q: "", shown: 30, scroll: {}, find: "", topic: "", typed: "", week: "", now: "", todo: "", day: "" };
   var route = "";
 
   // ------------------------------------------------------------ 도우미
@@ -72,7 +72,7 @@
   try { outbox = JSON.parse(localStorage.getItem(LS_OUT) || "[]"); } catch (e) {}
   function keepOut() { localStorage.setItem(LS_OUT, JSON.stringify(outbox)); }
   function canAct() { return !!(data.cfg && data.cfg.token); }
-  function target(a) { return a.op === "note" ? "" : /^watch/.test(a.op) ? "w:" + a.symbol : a.op + ":" + a.video; }
+  function target(a) { return a.op === "note" || a.op === "todo-add" ? "" : a.op === "todo-done" ? "t:" + a.todo : /^watch/.test(a.op) ? "w:" + a.symbol : a.op + ":" + a.video; }
   function act(a, said) {
     var rnd = [].map.call(crypto.getRandomValues(new Uint8Array(4)), function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
     a.id = Date.now() + "-" + rnd;
@@ -475,6 +475,55 @@
       (done.length ? "<h2>완료<small>" + done.length + "</small></h2>" + done.map(card).join("") : "");
   }
 
+  // ------------------------------------------------------------ 할 일 (맥 플래너의 주간 할 일. 날짜는 글자 그대로 "2026-12-28")
+  var DOW = "월화수목금토일";
+  function kst() { return new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10); }
+  function plus(s, n) { var d = new Date(s + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+  function monday(s) { return plus(s, -((new Date(s + "T00:00:00Z").getUTCDay() + 6) % 7)); }
+  function md(s) { return +s.slice(5, 7) + "/" + +s.slice(8); }
+  function weekName(m) { var t = plus(m, 3); return +t.slice(5, 7) + "월 " + Math.ceil(+t.slice(8) / 7) + "주"; }
+  function todos() {
+    var l = data.todo.items.map(function (t) { return Object.assign({}, t); });
+    outbox.forEach(function (a) {
+      if (a.op === "todo-add" && !l.some(function (t) { return t.id === a.todo; })) l.push({ id: a.todo, text: a.text, due: a.due, week: a.week, order: +a.id.slice(0, 13), wait: a.sent ? "맥이 켜지면 반영돼요" : "인터넷이 되면 보내요" });
+    });
+    l.forEach(function (t) { var a = waiting("t:" + t.id); if (a) t.done = a.on; });
+    return l.sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
+  }
+  function todo() {
+    var now = monday(kst()), all = todos(), t = kst();
+    if (ui.now !== now) { if (!ui.week || ui.week === ui.now) ui.week = now; ui.now = now; }  // 월요일이 되면 새 주로
+    var m = ui.week, end = plus(m, 6), of = function (w) { return all.filter(function (x) { return x.due ? x.due >= w && x.due <= plus(w, 6) : x.week === w; }); };
+    var items = of(m), left = m === now ? of(plus(m, -7)).filter(function (x) { return !x.done; }) : [];
+    var row = function (x) {
+      return '<button type="button" class="todo" data-todo="' + esc(x.id) + '" aria-pressed="' + !!x.done + '"' + (canAct() ? "" : " disabled") + '><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></i><span>' + esc(x.text) +
+        (x.wait ? '<span class="meta">' + x.wait + "</span>" : "") + "</span></button>";
+    };
+    var step = function (n, label, path, off) {
+      return '<button type="button" data-week="' + n + '" aria-label="' + label + '"' + (off ? " disabled" : "") + '><svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + path + '"/></svg></button>';
+    };
+    var head = '<div class="paper">' + step(-7, "이전 주", "M15 5l-7 7 7 7", m <= data.todo.since) + "<div><b>" + weekName(m) + '</b><br><span class="meta">' + md(m) + " – " + md(end) + " · " +
+      items.filter(function (x) { return x.done; }).length + "/" + items.length + " 완료</span></div>" + step(7, "다음 주", "M9 5l7 7-7 7", m >= plus(now, 56)) + "</div>";
+    var days = [""].concat([0, 1, 2, 3, 4, 5, 6].map(function (i) { return plus(m, i); })), name = function (d, i) { return d ? md(d) + "(" + DOW[i - 1] + ")" : "이번 주 안에"; };
+    var body = days.map(function (d, i) {
+      var l = items.filter(function (x) { return (x.due || "") === d; });
+      if (!l.length && d !== t) return "";
+      return "<h2>" + name(d, i) + (d === t ? "<small>오늘</small>" : "") + '</h2><div class="box">' + (l.map(row).join("") || '<p class="none">오늘 할 일이 없어요</p>') + "</div>";
+    }).join("") + (left.length ? "<h2>지난주에 남은 일<small>" + left.length + '</small></h2><div class="box">' + left.map(row).join("") + "</div>" : "");
+    if (!body) body = '<p class="empty">이 주에 적어 둔 할 일이 없어요</p>';
+    var f = document.activeElement;
+    if (f && (f.id === "todo-q" || f.id === "todo-day") && $("todo-body")) { $("todo-head").innerHTML = head; $("todo-body").innerHTML = body; return; }  // 치는 중이면 입력칸은 그대로
+    if (days.indexOf(ui.day) < 0 || ui.dayWeek !== m) { ui.day = m === now ? t : ""; ui.dayWeek = m; }
+    view.innerHTML = '<div id="todo-head">' + head + "</div>" + (canAct() ? '<div class="find todos"><input id="todo-q" maxlength="120" enterkeyhint="done" aria-label="할 일" placeholder="할 일 추가" value="' + esc(ui.todo) + '"><select id="todo-day" aria-label="날짜">' +
+      days.map(function (d, i) { return '<option value="' + d + '"' + (d === ui.day ? " selected" : "") + ">" + name(d, i) + "</option>"; }).join("") + '</select><button type="button" id="todo-go">추가</button></div>' : "") + '<div id="todo-body">' + body + "</div>";
+  }
+  function addTodo() {
+    var q = $("todo-q"), text = q.value.trim(), d = $("todo-day").value; q.focus(); if (!text) return;
+    q.value = ui.todo = "";
+    var id = "t_p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    act({ op: "todo-add", todo: id, text: text, due: d, week: d ? "" : ui.week }, "할 일을 추가했어요");
+  }
+
   // ------------------------------------------------------------ 종목 추가
   var MK = { kr: "국내", us: "해외", cr: "코인" };
   function hits() {
@@ -549,7 +598,7 @@
       invest: ["투자", ["market"], invest, "invest"], q: ["종목", ["market"], quote, "invest", 1], add: ["종목 추가", ["market", "names"], add, "invest", 1],
       news: ["뉴스 스탠드", arg && page === "news" ? ["news", "news-" + arg] : ["news"], news, "news"],
       feed: ["유튜브·블로그 요약", ["feed"], feed, "feed"], item: ["요약", ["feed"], item, "feed", 1],
-      ideas: ["내 아이디어", ["notes"], ideas, "ideas"]
+      ideas: ["내 아이디어", ["notes"], ideas, "ideas"], todo: ["할 일", ["todo"], todo, "todo"]
     }[page];
     if (!P) { location.replace("#today"); return; }
     document.body.classList.toggle("full", page === "brief");
@@ -578,6 +627,12 @@
       ui.topic = ui.typed.trim();
       $("news-q").blur(); redraw(); return;
     }
+    if (b.id === "todo-go") { addTodo(); return; }
+    if (b.dataset.week) { if ($("todo-q")) $("todo-q").blur(); if ($("todo-day")) $("todo-day").blur(); ui.week = plus(ui.week, +b.dataset.week); redraw(); return; }
+    if (b.dataset.todo) {
+      var fin = b.getAttribute("aria-pressed") !== "true";
+      act({ op: "todo-done", todo: b.dataset.todo, on: fin, date: kst(), text: b.querySelector("span").firstChild.textContent }, fin ? "완료했어요" : "다시 할 일로 되돌렸어요"); return;
+    }
     if (b.dataset.jump) { var t = $(b.dataset.jump); if (t) scrollTo({ top: t.getBoundingClientRect().top + scrollY - $("top").offsetHeight - 4, behavior: "smooth" }); }
     else if (b.dataset.filter) { ui.filter = b.dataset.filter; ui.shown = 30; feed(); }
     else if (b.id === "more") { ui.shown += 30; $("posts").innerHTML = posts(); }
@@ -594,10 +649,13 @@
   });
   view.addEventListener("keydown", function (e) {
     if (e.target.id === "news-q" && e.key === "Enter" && !e.isComposing) { e.preventDefault(); $("news-go").click(); }
+    if (e.target.id === "todo-q" && e.key === "Enter" && !e.isComposing) { e.preventDefault(); addTodo(); }
   });
   view.addEventListener("input", function (e) {
     if (e.target.id === "find") { ui.find = e.target.value; $("hits").innerHTML = hits(); return; }
     if (e.target.id === "news-q") { ui.typed = e.target.value; return; }
+    if (e.target.id === "todo-q") { ui.todo = e.target.value; return; }
+    if (e.target.id === "todo-day") { ui.day = e.target.value; return; }
     if (e.target.id === "q") ui.q = e.target.value; else if (e.target.id === "ch") ui.ch = e.target.value; else return;
     ui.shown = 30; $("posts").innerHTML = posts();
   });

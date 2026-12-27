@@ -128,9 +128,29 @@ class PublishTest(unittest.TestCase):
             self.assertEqual(inbox.do_note(row), "")
             self.assertEqual(run.call_args[0][2]["remind_on"], row["remind_on"])
 
+    def test_todo(self):
+        now = publish.date.today()
+        week = (now - publish.timedelta(days=now.weekday())).isoformat()
+        docs = {"goals": {"list": []}, "w" + week: {"note": "비밀"}, "t_a": {"text": "이번 주", "week": week, "phase": "week"},
+                "t_b": {"text": "오늘", "due": now.isoformat(), "done": True}, "t_c": {"text": "옛날", "due": "2020-01-01"},
+                "t_d": {"text": "지움", "due": now.isoformat(), "deleted": True}, "t_e": {"text": "날짜 없음", "phase": "now"}}
+        with mock.patch.object(publish, "load_js", return_value=docs):
+            self.assertEqual([t["id"] for t in publish.todo()["items"]], ["t_a", "t_b"])
+        add = {"id": "1798200000000-0a1b2c3d", "todo": "t_x1", "text": " 책  읽기 ", "due": "2026-12-28", "week": ""}
+        with mock.patch.object(inbox, "run", return_value=(0, '{"ok":true}', "")) as run:
+            for bad in ({"todo": "goals"}, {"todo": "t_x;1"}, {"text": " "}, {"due": "2026-02-30"}, {"due": ""}, {"week": "2026-12-28"}, {"due": "", "week": "2026-12-29"}):
+                self.assertTrue(inbox.OPS["todo-add"](dict(add, **bad)), bad)
+            self.assertTrue(inbox.OPS["todo-done"]({"todo": "settings", "on": True}))
+            run.assert_not_called()
+            self.assertEqual(inbox.OPS["todo-add"](add), "")
+            d = run.call_args[0][2]["data"]
+            self.assertEqual((d["text"], d["due"], d["week"], d["phase"], d["order"]), ("책 읽기", "2026-12-28", None, "week", 1798200000000))
+            self.assertEqual(inbox.OPS["todo-done"]({"todo": "t_x1", "on": True, "date": "2026-12-28", "text": "x"}), "")
+            self.assertEqual(run.call_args[0][2], {"id": "t_x1", "patch": {"done": True, "doneAt": "2026-12-28"}})
+
     def test_only_expected_names(self):
         for name in publish.payloads():
-            self.assertRegex(name, r"^(market|feed|bodies|notes|names|news|briefs|(news|brief)-\d{4}-\d{2}-\d{2})$")
+            self.assertRegex(name, r"^(market|feed|bodies|notes|todo|names|news|briefs|(news|brief)-\d{4}-\d{2}-\d{2})$")
 
 
 if __name__ == "__main__":

@@ -32,6 +32,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from datetime import date, timedelta
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -184,6 +185,15 @@ def notes():
     return {"items": [pick(n, keys) for n in load_js("notes.js")]}
 
 
+def todo():
+    """플래너의 주간 할 일. 4주 전 월요일부터 앞으로 적어 둔 것까지"""
+    today = date.today()
+    since = (today - timedelta(days=today.weekday() + 28)).isoformat()
+    items = [dict(pick(t, ("text", "due", "week", "done", "order")), id=tid) for tid, t in load_js("leave-data.js").items()
+             if tid.startswith("t_") and t.get("text") and not t.get("deleted") and (t.get("due") or t.get("week") or "") >= since]
+    return {"since": since, "items": items}
+
+
 def payloads():
     """폰에 보낼 것 전부: {파일 이름: 내용}. 아직 없는 자료는 건너뛴다."""
     out = {}
@@ -196,6 +206,7 @@ def payloads():
 
     add("market", market)
     add("notes", notes)
+    add("todo", todo)
     add("names", lambda: {"items": load_js("market-names.js")})  # 종목 찾기용 이름 목록
     try:
         out["feed"], out["bodies"] = feed()
@@ -413,6 +424,11 @@ def publish(refresh=True, tick=False):
                 if state.get("reach", True):  # 인터넷이 없는 동안 같은 말을 되풀이하지 않게
                     log("폰에서 온 것을 확인하지 못했어요: %s" % e)
                 state["reach"] = False
+        try:  # 맥에서 할 일을 고쳤으면 30분을 기다리지 않는다
+            mark = hashlib.sha256(json.dumps(todo(), sort_keys=True).encode()).hexdigest()
+            news, state["todo"] = news or mark != state.get("todo"), mark
+        except NotReady:
+            pass
         if tick and not due and not news:
             inbox.save(TICK_STATE, state)
             try:

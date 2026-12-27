@@ -126,7 +126,8 @@
         '<div class="lv-racts"><button class="chip" id="lv-edit-goals">목표 편집</button><span class="lv-sample">처음 목표와 할 일은 예시예요. 자유롭게 바꾸세요.</span></div></div>' +
         '<label class="lv-note"><span>이번 주 한 줄 회고</span><textarea id="lv-note" rows="2" maxlength="300" placeholder="이번 주 가장 좋았던 순간, 다음 주에 바꿀 한 가지"></textarea></label>';
     } else if (view === "todo") {
-      body = '<div class="lv-tsum"><b id="lv-tdone">0 / 0</b><span>완료</span><div class="lv-bar"><i id="lv-tbar"></i></div></div>' +
+      body = '<div class="lv-wtop" id="lv-wtop"></div><div id="lv-left"></div><div class="lv-wdays" id="lv-wdays"></div>' +
+        '<div class="day">기간별 할 일</div><div class="lv-tsum"><b id="lv-tdone">0 / 0</b><span>완료</span><div class="lv-bar"><i id="lv-tbar"></i></div></div>' +
         '<form id="lv-add" class="lv-add"><input id="lv-add-text" placeholder="할 일 추가" maxlength="120" aria-label="할 일" autocomplete="off">' +
         '<select id="lv-add-phase" aria-label="단계">' + PHASES.map(function (p) { return '<option value="' + p.id + '">' + p.name + "</option>"; }).join("") + "</select>" +
         '<input id="lv-add-due" type="date" aria-label="날짜 (선택)"><button class="lv-pri">추가</button></form>' +
@@ -142,7 +143,7 @@
     $("#main").innerHTML = '<div id="lv" data-view="' + view + '">' + top + body + "</div>";
     if (view === "check") $("#lv-note").addEventListener("input", onNote);
     if (view === "check") $("#lv-note").addEventListener("blur", flushNote);
-    if (view === "todo") { $("#lv-add-phase").value = phaseNow(); $("#lv-add").addEventListener("submit", onAdd); }
+    if (view === "todo") { $("#lv-add-phase").value = phaseNow(); $("#lv-add").addEventListener("submit", onAdd); $("#lv-wdays").addEventListener("submit", onDayAdd); }
   }
 
   function refresh() {
@@ -189,19 +190,70 @@
     $("#lv-grid").innerHTML = h;
     var n = $("#lv-note"); if (document.activeElement !== n) n.value = week(cur).note || "";
   }
+  // 주간 할 일: 요일을 정한 것은 due(날짜), 안 정한 것은 week(그 주 월요일)로 둔다. phase "week"는 기간별 목록에 나오지 않는다
+  var wk = monday(today()), wkNow = ymd(wk);
+  function weekName(ws) { var th = addDays(ws, 3); return (th.getMonth() + 1) + "월 " + Math.ceil(th.getDate() / 7) + "주"; } // 목요일이 든 달의 몇째 주
+  function weekTodos(ws) {
+    var a = ymd(ws), b = ymd(addDays(ws, 6));
+    return todos().filter(function (t) { return t.due ? t.due >= a && t.due <= b : t.week === a; }).sort(function (x, y) { return (x.order || 0) - (y.order || 0); });
+  }
+  function tick(x) { return '<button class="lv-tick" data-lv-act="tick" data-lv-id="' + esc(x._id) + '" aria-pressed="' + !!x.done + '" aria-label="완료 표시">' + CHECK + "</button>"; }
+  function words(x) { return '<span class="lv-tt" data-lv-act="edit" data-lv-id="' + esc(x._id) + '" tabindex="0" title="눌러서 고치기">' + esc(x.text) + "</span>"; }
+  function renderWeek() {
+    var n = ymd(monday(today()));
+    if (n !== wkNow) { if (ymd(wk) === wkNow) wk = parse(n); wkNow = n; } // 켜 둔 채 월요일이 되면 새 주로
+    var ws = wk, a = ymd(ws), items = weekTodos(ws), done = items.filter(function (t) { return t.done; }).length, T = ymd(today());
+    $("#lv-wtop").innerHTML = '<button class="lv-ib" data-lv-wk="-1" aria-label="이전 주">‹</button><p class="lv-wk">' + weekName(ws) + "<small>" + mdK(ws) + " – " + mdK(addDays(ws, 6)) + "</small></p>" +
+      '<button class="lv-ib" data-lv-wk="1" aria-label="다음 주">›</button>' + (a !== wkNow ? '<button class="chip" data-lv-wk="0">이번 주</button>' : "") +
+      '<span class="lv-pct">' + done + " / " + items.length + " 완료</span>";
+    var last = addDays(ws, -7), left = a === wkNow ? weekTodos(last).filter(function (t) { return !t.done; }) : [], was = $("#lv-left details");
+    $("#lv-left").innerHTML = !left.length ? "" : '<details class="lv-col"' + (was && was.open ? " open" : "") + "><summary>지난주(" + weekName(last) + ")에 남은 일 " + left.length + "개</summary><ul>" + left.map(function (x) {
+      return '<li class="lv-todo">' + tick(x) + '<span class="lv-tt lv-ro">' + esc(x.text) + '</span><button class="chip" data-lv-act="pull" data-lv-id="' + esc(x._id) + '">이번 주로</button></li>';
+    }).join("") + "</ul>" + (left.length > 1 ? '<button class="chip" id="lv-pull">모두 이번 주로</button>' : "") + "</details>";
+    var opts = DOW.map(function (d, i) { var x = addDays(ws, i); return '<option value="' + ymd(x) + '">' + md(x) + "(" + d + ")</option>"; }).join("");
+    // 다시 그려도 적던 글과 커서는 그대로
+    var keep = {}, f = document.activeElement, on = f && f.parentNode && f.parentNode.getAttribute && f.parentNode.getAttribute("data-lv-day");
+    $$(".lv-qa").forEach(function (q) { keep[q.getAttribute("data-lv-day")] = q.firstChild.value; });
+    $("#lv-wdays").innerHTML = [-1, 0, 1, 2, 3, 4, 5, 6].map(function (i) {
+      var day = i < 0 ? "" : ymd(addDays(ws, i)), key = day || "w" + a;
+      return '<section class="lv-col' + (day === T ? " cur" : "") + '"><div class="lv-ch"><h3>' + (i < 0 ? "이번 주 안에" : md(addDays(ws, i)) + "(" + DOW[i] + ")") + (day === T ? " <em>오늘</em>" : "") + "</h3></div><ul>" +
+        items.filter(function (x) { return (x.due || "") === day; }).map(function (x) {
+          var ph = PHASES.filter(function (p) { return x.phase !== "week" && p.id === (x.phase || "now"); })[0];
+          return '<li class="lv-todo' + (x.done ? " done" : "") + '">' + tick(x) + words(x) + (ph ? '<span class="lv-due">' + ph.name + "</span>" : "") +
+            '<select class="lv-mv" data-lv-mv="' + esc(x._id) + '" aria-label="옮기기·삭제" title="옮기기·삭제"><option value="">⋯</option>' + opts + '<option value="none">요일 안 정함</option><option value="next">다음 주로</option><option value="del">삭제</option></select></li>';
+        }).join("") + '</ul><form class="lv-qa" data-lv-day="' + key + '"><input maxlength="120" placeholder="＋ 할 일" aria-label="' + (i < 0 ? "이번 주 안에" : md(addDays(ws, i)) + " " + DOW[i] + "요일") + ' 할 일 추가" autocomplete="off"></form></section>';
+    }).join("");
+    $$(".lv-qa").forEach(function (q) { var k = q.getAttribute("data-lv-day"); if (keep[k]) q.firstChild.value = keep[k]; if (k === on) q.firstChild.focus(); });
+  }
+  function onDayAdd(e) {
+    e.preventDefault();
+    var k = e.target.getAttribute("data-lv-day"), inp = e.target.firstChild, text = inp.value.trim(); if (!text) return;
+    inp.value = "";
+    put("t_" + uid(), { text: text, phase: "week", due: k[0] === "w" ? null : k, week: k[0] === "w" ? k.slice(1) : null, done: false, order: Date.now() });
+  }
+  function moveTodo(t, to) {
+    var next = function (s) { return ymd(addDays(parse(s), 7)); };
+    if (to === "next") put(t._id, Object.assign({}, t, t.due ? { due: next(t.due) } : { week: next(t.week) }));
+    else put(t._id, Object.assign({}, t, to === "none" ? { due: null, week: ymd(wk) } : { due: to, week: null }));
+    if (to === "next") toast("다음 주로 옮겼어요", function () { put(t._id, t); });
+  }
+  function pullTodos(list) {
+    list.forEach(function (t) { put(t._id, Object.assign({}, t, { due: null, week: wkNow }), true); }); refresh();
+    toast(list.length + "개를 이번 주로 옮겼어요", function () { list.forEach(function (t) { put(t._id, t, true); }); refresh(); });
+  }
   function renderTodo() {
-    var all = todos(), done = all.filter(function (t) { return t.done; }).length;
+    var all = todos().filter(function (t) { return t.phase !== "week"; }), done = all.filter(function (t) { return t.done; }).length;
     $("#lv-tdone").textContent = done + " / " + all.length;
     $("#lv-tbar").style.width = (all.length ? done / all.length * 100 : 0) + "%";
     var a = document.activeElement; if (a && a.classList && a.classList.contains("lv-ted") && !a.dataset.closing) return;
+    renderWeek();
     var pn = phaseNow(), t = ymd(today());
     $("#lv-cols").innerHTML = PHASES.map(function (p) {
       var items = all.filter(function (x) { return (x.phase || "now") === p.id; }).sort(function (a, b) { return (!!a.done - !!b.done) || ((a.order || 0) - (b.order || 0)); });
       var dn = items.filter(function (x) { return x.done; }).length;
       return '<section class="lv-col' + (p.id === pn ? " cur" : "") + '"><div class="lv-ch"><h3>' + p.name + (p.id === pn ? " <em>지금</em>" : "") + "</h3><small>" + p.sub + " · " + dn + "/" + items.length + ' 완료</small></div><div class="lv-bar"><i style="width:' + (items.length ? dn / items.length * 100 : 0) + '%"></i></div><ul>' +
         (items.map(function (x) {
-          return '<li class="lv-todo' + (x.done ? " done" : "") + '"><button class="lv-tick" data-lv-act="tick" data-lv-id="' + esc(x._id) + '" aria-pressed="' + !!x.done + '" aria-label="완료 표시">' + CHECK + "</button>" +
-            '<span class="lv-tt" data-lv-act="edit" data-lv-id="' + esc(x._id) + '" tabindex="0" title="눌러서 고치기">' + esc(x.text) + "</span>" +
+          return '<li class="lv-todo' + (x.done ? " done" : "") + '">' + tick(x) + words(x) +
             (/^\d{4}-\d{2}-\d{2}$/.test(x.due || "") ? '<span class="lv-due' + (!x.done && x.due <= t ? " late" : "") + '">' + md(parse(x.due)) + "</span>" : "") +
             '<button class="lv-x" data-lv-act="del" data-lv-id="' + esc(x._id) + '" aria-label="삭제">×</button></li>';
         }).join("") || '<li class="lv-empty">아직 할 일이 없어요</li>') + "</ul></section>";
@@ -291,6 +343,8 @@
     var x;
     if ((x = e.target.closest("[data-lv-go]"))) { flushNote(); location.hash = "leave/" + x.getAttribute("data-lv-go"); return; }
     if ((x = e.target.closest("[data-lv-w]"))) { flushNote(); var v = +x.getAttribute("data-lv-w"); cur = v === 0 ? nowW() : clampW(cur + v); refresh(); return; }
+    if ((x = e.target.closest("[data-lv-wk]"))) { var m = +x.getAttribute("data-lv-wk"); wk = m ? addDays(wk, 7 * m) : monday(today()); refresh(); return; }
+    if (e.target.closest("#lv-pull")) { pullTodos(weekTodos(addDays(wk, -7)).filter(function (t) { return !t.done; })); return; }
     if ((x = e.target.closest("[data-lv-goto]"))) { cur = clampW(+x.getAttribute("data-lv-goto")); refresh(); return; }
     if ((x = e.target.closest(".lv-cell"))) { toggle(x.getAttribute("data-lv-g"), +x.getAttribute("data-lv-d")); return; }
     if (e.target.closest("#lv-edit-goals")) { openGoals(); return; }
@@ -299,13 +353,32 @@
       var id = x.getAttribute("data-lv-id"), t = todos().filter(function (y) { return y._id === id; })[0]; if (!t) return;
       var act = x.getAttribute("data-lv-act");
       if (act === "tick") put(id, Object.assign({}, t, { done: !t.done, doneAt: t.done ? null : ymd(today()) }));
-      else if (act === "del") { put(id, Object.assign({}, t, { deleted: true })); toast("할 일을 지웠어요", function () { put(id, Object.assign({}, t, { deleted: false })); }); }
+      else if (act === "del") delTodo(t);
+      else if (act === "pull") pullTodos([t]);
       else if (act === "edit") startEdit(x);
     }
+  });
+  function delTodo(t) { put(t._id, Object.assign({}, t, { deleted: true })); toast("할 일을 지웠어요", function () { put(t._id, Object.assign({}, t, { deleted: false })); }); }
+  document.addEventListener("change", function (e) {
+    var id = e.target.getAttribute && e.target.getAttribute("data-lv-mv"), t = id && todos().filter(function (y) { return y._id === id; })[0]; if (!t) return;
+    if (e.target.value === "del") delTodo(t); else moveTodo(t, e.target.value);
   });
   document.addEventListener("keydown", function (e) {
     if (e.key === "Enter" && e.target.classList && e.target.classList.contains("lv-tt")) { e.preventDefault(); startEdit(e.target); }
   });
+
+  // 폰에서 적거나 체크한 것은 inbox.py가 파일에 적어 둔다. 화면을 열거나 앱으로 돌아올 때 더 새로운 것만 가져온다
+  function pullFile() {
+    var s = document.createElement("script"); s.src = "data/leave-data.js?t=" + Date.now();
+    s.onload = function () {
+      var f = window.LEAVE || {}, ids = Object.keys(f).filter(function (id) { return ID_RE.test(id) && (f[id]._t || 0) > ((docs[id] || {})._t || 0); });
+      s.remove(); if (!ids.length) return;
+      ids.forEach(function (id) { apply(id, f[id]); }); saveLocal(); refresh();
+    };
+    s.onerror = function () { s.remove(); };
+    document.head.appendChild(s);
+  }
+  if (native) window.addEventListener("focus", function () { if ($("#lv")) pullFile(); });
 
   // ---------- 목표 편집 · 기간 설정 ----------
   var draft = [];
@@ -370,5 +443,6 @@
     var el = $("#lv");
     if (!el || el.getAttribute("data-view") !== v) { flushNote(); view = v; skeleton(); }
     refresh();
+    if (native) pullFile();
   };
 })();
