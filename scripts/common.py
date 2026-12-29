@@ -137,6 +137,8 @@ SETTINGS_SCHEMA = [
      "help": "관심종목(국내)에 새 공시가 올라오면 맥 알림으로 알려요. 평일 7~20시에 30분마다 확인하고, keys.env에 OPENDART_API_KEY가 있어야 해요."},
     {"key": "morning_brief", "group": "투자 시세", "label": "내 종목 아침 브리핑", "type": "bool", "default": True,
      "help": "아침 자동 수집이 끝나면 관심종목에 밤사이 생긴 일(큰 등락·새 신호·새 공시·다룬 요약)을 모아 맥 알림으로 한 번 알려요. 종합 화면 위에서 하루 동안 볼 수 있어요."},
+    {"key": "briefing_read", "group": "투자 시세", "label": "모닝브리핑 읽고 신호와 비교", "type": "bool", "default": True,
+     "help": "settings.json의 briefing에 적은 채널에 새 모닝브리핑이 올라오면 Claude가 읽어(하루 한 번, 1분쯤) '신호' 화면의 계산과 견줘요. 자동 수집이 켜져 있어야 해요."},
     {"key": "crypto_top", "group": "투자 시세", "label": "가상자산 히트맵·순위 코인 수", "type": "int", "default": 30, "min": 10, "max": 60, "unit": "개"},
     # 부동산 (투자 탭 '부동산')
     {"key": "realestate_sec", "group": "부동산", "label": "실거래가 갱신 주기", "type": "int", "default": 21600, "min": 1800, "max": 86400, "unit": "초",

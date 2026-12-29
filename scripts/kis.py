@@ -669,6 +669,9 @@ def overseas(k, codes, syms):
     return quotes, errors
 
 
+MINUTES = {"NQ=F": []}  # 시세와 함께 오는 1분봉을 남겨 둘 종목 (market.refresh가 intraday.keep으로 모은다)
+
+
 def _overseas_one(k, sym, cls, code, kname, div, today):
     """해외지수·환율은 분봉 API(현재가+일중 선), 금리·원자재는 기간별시세 API(현재가+20일 선)"""
     if div in ("N", "X"):
@@ -676,6 +679,8 @@ def _overseas_one(k, sym, cls, code, kname, div, today):
                      {"FID_COND_MRKT_DIV_CODE": div, "FID_INPUT_ISCD": code, "FID_HOUR_CLS_CODE": "0", "FID_PW_DATA_INCU_YN": "N"})
         o = d.get("output1") or {}
         rows = d.get("output2") or []
+        if sym in MINUTES:
+            MINUTES[sym] = rows
         day = max([str(r.get("stck_bsop_date") or "") for r in rows] or [""])
         pts = sorted((str(r.get("stck_cntg_hour") or "").zfill(6), _num(r.get("optn_prpr") or r.get("ovrs_nmix_prpr")))
                      for r in rows if str(r.get("stck_bsop_date") or "") == day)
@@ -927,14 +932,19 @@ def kr_index_week(k, code):
     return _last_days(kr_index_minutes(k, code, 1800), 5)
 
 
-def kr_index_daily(k, code, days=45):
-    end = now_kst()
+def _vol(r, on):
+    """거래량도 달라고 했을 때만 봉 끝에 붙인다"""
+    return (_num(r.get("acml_vol")) or 0,) if on else ()
+
+
+def kr_index_daily(k, code, days=45, end=None, vol=False):
+    end = end or now_kst()
     d, _ = k.get("/uapi/domestic-stock/v1/quotations/inquire-daily-indexchartprice", "FHKUP03500100",
                  {"FID_COND_MRKT_DIV_CODE": "U", "FID_INPUT_ISCD": code, "FID_INPUT_DATE_1": (end - timedelta(days=days)).strftime("%Y%m%d"),
                   "FID_INPUT_DATE_2": end.strftime("%Y%m%d"), "FID_PERIOD_DIV_CODE": "D"})
-    out = [_bar(_epoch_kst(r.get("stck_bsop_date"), "153000"), r.get("bstp_nmix_oprc"), r.get("bstp_nmix_hgpr"), r.get("bstp_nmix_lwpr"), r.get("bstp_nmix_prpr"))
+    out = [(_bar(_epoch_kst(r.get("stck_bsop_date"), "153000"), r.get("bstp_nmix_oprc"), r.get("bstp_nmix_hgpr"), r.get("bstp_nmix_lwpr"), r.get("bstp_nmix_prpr")), r)
            for r in (d.get("output2") or []) if r.get("stck_bsop_date")]
-    return sorted(b for b in out if b)
+    return sorted(b + _vol(r, vol) for b, r in out if b)
 
 
 def us_bars(k, excd, symb, nmin, days):
@@ -973,14 +983,14 @@ def overseas_today(k, cls, code):
     return bucket(_last_days(sorted(b for b in out if b), 1), 300)
 
 
-def overseas_daily(k, cls, code, days=45):
-    today = now_kst()
+def overseas_daily(k, cls, code, days=45, end=None, vol=False):
+    today = end or now_kst()
     d, _ = k.get("/uapi/overseas-price/v1/quotations/inquire-daily-chartprice", "FHKST03030100",
                  {"FID_COND_MRKT_DIV_CODE": _div_for(cls, code), "FID_INPUT_ISCD": code, "FID_PERIOD_DIV_CODE": "D",
                   "FID_INPUT_DATE_1": (today - timedelta(days=days)).strftime("%Y%m%d"), "FID_INPUT_DATE_2": today.strftime("%Y%m%d")})
-    out = [_bar(_epoch_kst(r.get("stck_bsop_date"), "070000"), _first(r, "ovrs_nmix_oprc", "ovrs_prod_oprc"), _first(r, "ovrs_nmix_hgpr", "ovrs_prod_hgpr"),
-                _first(r, "ovrs_nmix_lwpr", "ovrs_prod_lwpr"), r.get("ovrs_nmix_prpr")) for r in (d.get("output2") or [])]
-    return sorted(b for b in out if b)
+    out = [(_bar(_epoch_kst(r.get("stck_bsop_date"), "070000"), _first(r, "ovrs_nmix_oprc", "ovrs_prod_oprc"), _first(r, "ovrs_nmix_hgpr", "ovrs_prod_hgpr"),
+                 _first(r, "ovrs_nmix_lwpr", "ovrs_prod_lwpr"), r.get("ovrs_nmix_prpr")), r) for r in (d.get("output2") or [])]
+    return sorted(b + _vol(r, vol) for b, r in out if b)
 
 
 # ---------------------------------------------------------------- 선물 미결제약정
