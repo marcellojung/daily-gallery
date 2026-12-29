@@ -14,6 +14,7 @@ import subprocess
 import zipfile
 from datetime import date, datetime, timedelta
 
+import osdep
 from kis import CURL
 
 UA = "DailyGallery/1.0 (personal desktop app)"
@@ -23,7 +24,7 @@ SINCE = "1999"  # 이때부터 (1년 전 대비를 2000년부터 그릴 수 있�
 
 def get(url, timeout=40):
     """(HTTP 코드, 바이트). 앱 이름을 그대로 밝힌다"""
-    r = subprocess.run([CURL, "-sSL", "--compressed", "--max-time", str(timeout), "-A", UA, "-w", "\n%{http_code}", url], capture_output=True)
+    r = subprocess.run([CURL, "-sSL", *osdep.GZ, "--max-time", str(timeout), "-A", UA, "-w", "\n%{http_code}", url], capture_output=True)
     if r.returncode != 0:
         raise RuntimeError("curl 실패(%s): %s" % (r.returncode, r.stderr.decode("utf-8", "ignore").strip()[:120]))
     body, _, code = r.stdout.rpartition(b"\n")

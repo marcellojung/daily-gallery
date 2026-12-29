@@ -31,6 +31,7 @@ from datetime import datetime, timedelta
 from urllib.parse import unquote_plus
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import osdep  # noqa: E402
 from common import KST, ROOT, load_json, now_kst, save_json  # noqa: E402
 import fetch_blogs  # noqa: E402
 
@@ -203,7 +204,7 @@ def run_claude(claude, instruction, payload, model=None):
         cmd += ["--model", model]
     workdir = tempfile.mkdtemp(prefix="dg-arc-")
     try:
-        r = subprocess.run(cmd, input=payload, capture_output=True, text=True, timeout=CLAUDE_TIMEOUT, cwd=workdir)
+        r = subprocess.run(cmd, input=payload, capture_output=True, text=True, encoding="utf-8", timeout=CLAUDE_TIMEOUT, cwd=workdir)
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
     if r.returncode != 0:
@@ -415,12 +416,10 @@ def run(all_the_way=False, insights_only=False):
     claude = find_claude()
     out = []
     # 터미널의 --all과 앱 업데이트가 동시에 돌면 서로 진행 기록을 덮어쓰므로 한쪽만 돌게 한다
-    import fcntl
     os.makedirs(ARCHIVE_DIR, exist_ok=True)
-    lock = open(os.path.join(ARCHIVE_DIR, ".lock"), "w")
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+        lock = osdep.lock(os.path.join(ARCHIVE_DIR, ".lock"))  # noqa: F841  이 함수가 끝날 때까지 들고 있는다
+    except osdep.Busy:
         log("다른 곳에서 블로그 보관 작업이 돌고 있어 이번엔 건너뛰어요")
         return [dict(progress(b), error="") for b in archive_blogs()]
     for blog in archive_blogs():

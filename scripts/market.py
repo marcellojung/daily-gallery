@@ -15,7 +15,6 @@
   - 한국 금리(선택): 한국은행 ECOS Open API — settings.json의 "ecos_api_key"가 있을 때만
 관심종목은 watchlist.json(직접 고쳐도 됨), 바구니(히트맵) 종목은 아래 BASKET_* 에서 고친다.
 """
-import fcntl
 import html
 import json
 import math
@@ -31,6 +30,7 @@ from email.utils import parsedate_to_datetime
 from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import osdep  # noqa: E402
 from common import DATA_DIR, INFOGRAPHIC_DIR, KST, ROOT, load_json, now_kst, save_json  # noqa: E402
 import bars  # noqa: E402
 import common  # noqa: E402
@@ -74,7 +74,7 @@ def apply_settings():
     SRC.update(kis=c["source_kis"], upbit=c["source_upbit"], yahoo=c["source_yahoo"])
     return c
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
-CURL = "/usr/bin/curl" if os.path.exists("/usr/bin/curl") else "curl"
+CURL = osdep.CURL
 SYMBOL_RE = re.compile(r"^[A-Za-z0-9.^=\-]{1,24}$")
 
 # ---------------------------------------------------------------- 보여 줄 종목들
@@ -165,7 +165,7 @@ def log(msg):
 
 
 def curl(url, timeout=12):
-    r = subprocess.run([CURL, "-sSL", "--compressed", "--max-time", str(timeout), "-A", UA,
+    r = subprocess.run([CURL, "-sSL", *osdep.GZ, "--max-time", str(timeout), "-A", UA,
                         "-H", "Accept: application/json,text/xml,*/*", "-H", "Accept-Language: ko-KR,ko;q=0.9,en;q=0.8",
                         "-w", "\n%{http_code}", url], capture_output=True)
     if r.returncode != 0:
@@ -1500,23 +1500,14 @@ def get_chart(sym, rng):
 class Lock:
     def __enter__(self):
         os.makedirs(DATA_DIR, exist_ok=True)
-        self.f = open(LOCK, "w")
-        deadline = time.time() + 60
-        while True:
-            try:
-                fcntl.flock(self.f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                return self
-            except OSError:
-                if time.time() > deadline:
-                    raise RuntimeError("다른 시세 갱신이 끝나지 않았어요")
-                time.sleep(0.5)
+        try:
+            self.f = osdep.lock(LOCK, 60)
+        except osdep.Busy:
+            raise RuntimeError("다른 시세 갱신이 끝나지 않았어요")
+        return self
 
     def __exit__(self, *a):
-        try:
-            fcntl.flock(self.f, fcntl.LOCK_UN)
-            self.f.close()
-        except OSError:
-            pass
+        osdep.unlock(self.f)
 
 
 def handle(req):

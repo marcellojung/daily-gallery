@@ -26,6 +26,7 @@ from email.utils import parsedate_to_datetime
 from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import osdep  # noqa: E402
 import common  # noqa: E402
 from common import DATA_DIR, KST, now_kst  # noqa: E402
 
@@ -65,7 +66,7 @@ def log(msg):
 
 
 def curl(url, timeout=15):
-    r = subprocess.run(["/usr/bin/curl", "-sSL", "--compressed", "--max-time", str(timeout), "-A", UA,
+    r = subprocess.run([osdep.CURL, "-sSL", *osdep.GZ, "--max-time", str(timeout), "-A", UA,
                         "-H", "Accept-Language: ko-KR,ko;q=0.9", "-w", "\n%{http_code}", url], capture_output=True)
     if r.returncode != 0:
         raise RuntimeError("curl 실패(%s): %s" % (r.returncode, r.stderr.decode("utf-8", "ignore").strip()[:140]))
@@ -341,7 +342,6 @@ def build(day=None):
 
 def ensure_today(force=False):
     """오늘 호가 없으면(또는 force) 만든다. 반환: {ok, built, date, message}"""
-    import fcntl
     day = edition_day()
     have = os.path.exists(os.path.join(ED_DIR, day + ".js"))
     if have and not force:  # 이미 있어도 그 뒤 발행 시각이 지났으면 새로 찍음(예: 18:00 판)
@@ -356,10 +356,9 @@ def ensure_today(force=False):
             write_index()
         return {"ok": True, "built": False, "date": day, "message": "%s 호가 이미 있어요" % day}
     os.makedirs(DATA_DIR, exist_ok=True)
-    lk = open(LOCK, "w")
     try:
-        fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+        lk = osdep.lock(LOCK)
+    except osdep.Busy:
         return {"ok": False, "built": False, "date": day, "error": "다른 곳에서 신문을 만드는 중이에요. 잠시 뒤 다시 열어 주세요."}
     try:
         old = _read(day) or {}

@@ -218,6 +218,8 @@ python3 scripts/newsstand.py --force    # 오늘 호 다시 만들기
 
 ## 맥 앱
 
+윈도우에서 쓰는 방법과 다른 점은 [windows/README.md](../windows/README.md)에 있어요.
+
 `앱 만들기.command`를 더블클릭하면 `dist/데일리 갤러리.app`을 빌드하고 실행합니다(Apple Command Line Tools만 필요).
 
 - **탭별 업데이트 버튼** (각 탭 맨 위, 앱에서만 보임): 실행 중에는 버튼에 스피너가 돌고 다른 버튼은 잠깁니다.
@@ -331,6 +333,7 @@ data/                        수집 기록·로그·페이지 데이터 (gallery
 data/gallery.db              누적 데이터베이스 (영상·인포그래픽·봤음 표시)
 scripts/                     update.py(전체), fetch_youtube.py, summarize_local.py, build.py, db.py
 app/                         맥 앱 소스 (SwiftUI + WebKit)
+windows/                     윈도우판 (창·예약·설치, 화면과 scripts/는 맥과 같이 씀)
 dist/                        빌드된 앱
 legacy/                      예전 퇴근없는 갤러리(Swift 앱) 코드와 빌드
 ```

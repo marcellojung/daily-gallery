@@ -168,7 +168,7 @@ def collect_videos():
             "one_liner": one_liner, "ideas": ideas, "tags": uniq[:12],
             "summary_md": body, "status": "done",
             "summarizer": meta.get("summarizer", ""), "summarized_at": meta.get("summarized_at", ""),
-            "file": os.path.relpath(path, ROOT),
+            "file": os.path.relpath(path, ROOT).replace(os.sep, "/"),
             "kind": meta.get("kind") or ("blog" if vid.startswith("nb-") else "youtube"),
         })
     done = {v["id"] for v in videos}

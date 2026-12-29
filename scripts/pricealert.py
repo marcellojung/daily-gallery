@@ -11,6 +11,7 @@ import json
 import math
 import os
 
+import osdep
 import common
 import db
 from common import DATA_DIR, load_json, mac_notify, now_kst
@@ -126,7 +127,7 @@ def handle(req):
         if sub == "save":
             return {"ok": True, "alerts": save(str(req.get("symbol", "")), req.get("values") or {}, bool(req.get("rearm")))}
         if sub == "test":
-            return {"ok": True} if mac_notify("이렇게 알려 드려요. 알림이 잘 보이면 준비 끝이에요.", "가격 알림 시험") else {"ok": False, "error": "맥 알림을 보내지 못했어요"}
+            return {"ok": True} if mac_notify("이렇게 알려 드려요. 알림이 잘 보이면 준비 끝이에요.", "가격 알림 시험") else {"ok": False, "error": osdep.words("맥 알림을 보내지 못했어요")}
         return {"ok": True, "alerts": view()}
     except AlertError as e:
         return {"ok": False, "error": str(e)}

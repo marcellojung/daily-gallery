@@ -1,0 +1,39 @@
+# 진짜 윈도우에서 윈도우판과 같이 쓰는 스크립트를 시험한다. 키나 개인 자료는 쓰지 않는다
+name: windows
+on:
+  pull_request:
+    paths: ["windows/**", "scripts/**", "invest/**", "newsstand/**", "index.html", ".github/workflows/windows.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: 윈도우판
+        run: python windows/test_windows.py -v
+      - name: 같이 쓰는 스크립트
+        if: always()
+        shell: bash
+        run: |
+          bad=0
+          for t in scripts/test_*.py; do echo "== $t"; python "$t" || bad=1; done
+          for t in invest/*.test.js newsstand/*.test.js; do echo "== $t"; node "$t" || bad=1; done
+          exit $bad
+      - name: 설치와 지우기
+        if: always()
+        shell: cmd
+        run: |
+          rem 한글 이름을 여기에 적으면 cmd가 못 읽을 수 있어서 *로 찾는다
+          for %%f in (windows\*.bat) do call "%%f" --no-open
+          if errorlevel 1 exit /b 1
+          for %%f in (windows\*.bat) do call "%%f" --remove
