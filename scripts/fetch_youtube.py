@@ -339,8 +339,8 @@ def _run_subs(ytdlp, video_id, langs, tmp):
         return files, err
 
 
-def fetch_transcript(ytdlp, video_id):
-    """(자막 텍스트, 언어)를 돌려준다. 끝난 이유는 last_status[0]에 남는다."""
+def fetch_transcript(ytdlp, video_id, convert=None):
+    """(자막 텍스트, 언어)를 돌려준다. 끝난 이유는 last_status[0]에 남는다. convert: vtt를 글로 바꾸는 함수(기본 vtt_to_text)"""
     last_status[0] = "error"
     if not ytdlp:
         return "", ""
@@ -386,7 +386,7 @@ def fetch_transcript(ytdlp, video_id):
             log("자막 없음 %s: %s" % (video_id, (last_err or "자막 파일이 없어요")[:200]))
             return "", ""
         with open(files[0], encoding="utf-8", errors="ignore") as f:
-            text = vtt_to_text(f.read())
+            text = (convert or vtt_to_text)(f.read())
         lang = os.path.basename(files[0]).split(".")[-2]
         last_status[0] = "ok" if text.strip() else "none"
         return text[:MAX_TRANSCRIPT], lang

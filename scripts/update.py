@@ -351,6 +351,12 @@ def main():
                 print("%s %s" % (now_kst().strftime("[%Y-%m-%d %H:%M:%S]"), line), flush=True)
         except Exception as exc:
             print("내 종목 브리핑 실패: %s" % exc, flush=True)
+        try:  # 새 모닝브리핑을 읽어 '신호' 화면의 계산과 견준다
+            import briefing
+            for line in briefing.run_if_due(lambda: wait_online(60), keep_awake):
+                print("%s %s" % (now_kst().strftime("[%Y-%m-%d %H:%M:%S]"), line), flush=True)
+        except Exception as exc:
+            print("모닝브리핑 읽기 실패: %s" % exc, flush=True)
     return code
 
 
@@ -371,6 +377,13 @@ def work(args):
                 print("%s %s" % (now_kst().strftime("[%Y-%m-%d %H:%M:%S]"), line), flush=True)
         except Exception as exc:
             print("가격 알림 확인 실패: %s" % exc, flush=True)
+        try:  # 나스닥 선물 분봉: 한투가 최근 102분치만 줘서 30분마다 이어 받는다
+            import intraday
+            line = intraday.collect(lambda: wait_online(60))
+            if line:
+                print("%s %s" % (now_kst().strftime("[%Y-%m-%d %H:%M:%S]"), line), flush=True)
+        except Exception as exc:
+            print("분봉 받기 실패: %s" % exc, flush=True)
         try:  # 관심종목 새 공시
             import company
             import market

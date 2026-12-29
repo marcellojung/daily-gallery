@@ -376,6 +376,15 @@ def handle(req):
     if op == "alert":  # 투자 탭 가격 알림 — scripts/pricealert.py
         import pricealert
         return pricealert.handle(req)
+    if op == "intra":  # 투자 탭 신호 차트의 30분·1시간 봉 — scripts/intraday.py
+        import intraday
+        return intraday.handle(req)
+    if op == "today":  # 신호 일봉 차트 끝에 흐리게 얹는 오늘 봉
+        import intraday
+        return intraday.today(req)
+    if op == "lines":  # 투자 탭 신호 차트에 그은 선 — scripts/viewlines.py
+        import viewlines
+        return viewlines.handle(req)
     if op == "company":  # 투자 탭 종목 상세 실적·공시 — scripts/company.py
         import company
         return company.handle(req)

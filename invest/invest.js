@@ -9,7 +9,7 @@
 (function () {
   "use strict";
   var native = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.gallery);
-  var SUBS = [["all", "종합", "1"], ["kr", "국내주식", "2"], ["us", "해외주식", "3"], ["fx", "채권·원자재", "4"], ["cr", "가상자산", "5"], ["re", "부동산", "6"], ["eco", "경제지표", "7"], ["pf", "내 성과", "8"]];
+  var SUBS = [["all", "종합", "1"], ["kr", "국내주식", "2"], ["us", "해외주식", "3"], ["fx", "채권·원자재", "4"], ["cr", "가상자산", "5"], ["re", "부동산", "6"], ["eco", "경제지표", "7"], ["pf", "내 성과", "8"], ["sig", "신호", "9"]];
   var MKS = ["kr", "us", "fx", "cr"], MKLABEL = { kr: "국내", us: "해외", fx: "채권·원자재·환율", cr: "가상자산" };
   var infoDate = "";
   // 갱신 주기: 관리 탭 설정(data/settings.js · market_period_sec), 없으면 60초
@@ -119,7 +119,7 @@
   function closeSug() { var d = document.getElementById("iv-sug"); if (d) d.remove(); sugFor = null; sugItems = []; }
   function showSug(input) {
     var v = input.value.trim();
-    if (!v || /^[1-8]$/.test(v)) { closeSug(); return; }
+    if (!v || /^[1-9]$/.test(v)) { closeSug(); return; }
     if (!window.MARKET_NAMES) { loadNames(function () { if (document.activeElement === input) showSug(input); }); return; }
     var mk = input.getAttribute("data-add") || (cur === "all" ? "" : cur);
     sugItems = searchNames(v, mk); sugIdx = 0; sugFor = input;
@@ -1420,6 +1420,10 @@
       if (keep2) restoreInput(keep2);
       return;
     }
+    if (cur === "sig" && M && window.ViewSig && window.ViewSig.same(M.views)) {  // 판단은 장이 끝날 때만 바뀌니 보던 차트를 그대로 둔다
+      var tp5 = document.querySelector("#iv .tape"); if (tp5) tp5.outerHTML = tape();
+      paintStatus(); return;
+    }
     if (cur === "pf" && document.getElementById("iv-pf")) {  // 내 성과는 perf.js가 따로 그림 (적던 내용이 지워지지 않게)
       var tp3 = document.querySelector("#iv .tape"); if (tp3) tp3.outerHTML = tape();
       paintStatus(); return;
@@ -1433,7 +1437,7 @@
     var ae = document.activeElement, keep = ae && ae.id && ae.id.indexOf("iv-") === 0 ? { id: ae.id, v: ae.value, s: ae.selectionStart } : null;
     var fk = SUBS.map(function (s) { return '<a href="#invest/' + s[0] + '" class="' + (s[0] === cur ? "on" : "") + '"><b>' + s[2] + "</b>" + esc(s[1]) + "</a>"; }).join("");
     var head = '<div class="cmd"><span class="logo">투자</span><div class="fk">' + fk + "</div>" +
-      '<div class="go"><span>&gt;</span><input id="iv-go" placeholder="이름·티커 → 상세 / 관심 추가  (예: 삼성전자, 엔비디아, 비트코인, GC=F)   1~8 화면 · R 새로고침 · / 입력" autocomplete="off" spellcheck="false"><button data-go>GO</button></div>' +
+      '<div class="go"><span>&gt;</span><input id="iv-go" placeholder="이름·티커 → 상세 / 관심 추가  (예: 삼성전자, 엔비디아, 비트코인, GC=F)   1~9 화면 · R 새로고침 · / 입력" autocomplete="off" spellcheck="false"><button data-go>GO</button></div>' +
       '<span class="clock" id="iv-clock">' + clockHtml() + "</span></div>" +
       '<div class="stat" id="iv-stat">' + statusHtml() + "</div>";
     var body;
@@ -1444,12 +1448,13 @@
       body = '<div class="pn"><div class="bd"><div class="empty-s" style="padding:50px 10px">' +
         (native ? "시세를 받아오는 중이에요… (처음엔 10~20초 걸려요)" : "아직 받아 둔 시세가 없어요.<br>맥 앱에서 투자 탭을 열거나, 터미널에서 <code>python3 scripts/market.py</code>를 실행하세요.") + "</div></div></div>";
     } else {
-      body = tape() + (cur === "kr" ? viewKR() : cur === "us" ? viewUS() : cur === "fx" ? viewFX() : cur === "cr" ? viewCR() : cur === "re" ? viewRE() : cur === "eco" ? viewECO() : viewAll()) +
+      body = tape() + (cur === "kr" ? viewKR() : cur === "us" ? viewUS() : cur === "fx" ? viewFX() : cur === "cr" ? viewCR() : cur === "re" ? viewRE() : cur === "eco" ? viewECO() : cur === "sig" ? (window.ViewSig ? window.ViewSig.html(M.views) : "") : viewAll()) +
         '<div class="foot">시세는 한국투자증권 Open API(<code>kis.env</code>에 키가 있을 때)를 먼저 쓰고, 가상자산은 업비트(원화), 美 2·5년물은 미국 재무부 일별 금리, 한투에서 못 받은 것은 Yahoo Finance로 3분마다 받아요 · 1분마다 갱신 · 뉴스는 Google 뉴스 · 시황 인포그래픽은 매일 아침 Claude가 만들어 저장한 것이에요. 투자 권유가 아니라 참고용 화면이에요. ' +
         "관심종목은 <code>watchlist.json</code>, 히트맵 종목은 <code>scripts/market.py</code>의 BASKET_KR·BASKET_US에서 바꿀 수 있어요.</div>";
     }
     main.innerHTML = '<div id="iv">' + head + body + "</div>";
     fitHeatmaps();
+    if (cur === "sig" && window.ViewSig) window.ViewSig.draw();
     if (keep) restoreInput(keep);
   }
   function restoreInput(keep) {
@@ -1578,7 +1583,7 @@
   // ---------------------------------------------------------------- 입력
   function runCommand(raw) {
     var t = String(raw || "").trim(); if (!t) return;
-    if (/^[1-8]$/.test(t)) { location.hash = "invest/" + SUBS[+t - 1][0]; return; }
+    if (/^[1-9]$/.test(t)) { location.hash = "invest/" + SUBS[+t - 1][0]; return; }
     if (/^(r|refresh|새로고침)$/i.test(t)) { refresh(true); return; }
     var sym = t.split(/\s+/)[0].toUpperCase();
     var cands = /^\d{6}$/.test(sym) ? [sym + ".KS", sym + ".KQ"] : [sym];
@@ -1675,7 +1680,7 @@
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey || document.getElementById("nm")) return;
-    if (/^[1-8]$/.test(e.key)) { e.preventDefault(); location.hash = "invest/" + SUBS[+e.key - 1][0]; }
+    if (/^[1-9]$/.test(e.key)) { e.preventDefault(); location.hash = "invest/" + SUBS[+e.key - 1][0]; }
     else if (e.key === "r" || e.key === "R" || e.key === "ㄱ") { e.preventDefault(); if (cur === "re" && reView !== "move") { if (!reLoading) reCall({ sub: "refresh" }); } else if (cur === "eco") ecoCall("refresh"); else refresh(true); }
     else if (e.key === "/") { e.preventDefault(); var g = document.getElementById("iv-go"); if (g) g.focus(); }
   });

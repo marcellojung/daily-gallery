@@ -42,7 +42,7 @@ body.iv-on .bar { max-width: 1440px; }
 #iv .cmd { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: linear-gradient(160deg, var(--v-acs), var(--v-p) 60%);
            border-radius: 20px; padding: 12px 14px; }
 #iv .cmd .logo { font-weight: 700; font-size: 18px; color: var(--hi); padding: 0 6px 0 4px; letter-spacing: -.01em; }
-#iv .fk { display: flex; gap: 4px; background: var(--deep); border: 1px solid var(--ln); border-radius: 999px; padding: 3px; }
+#iv .fk { display: flex; gap: 4px; background: var(--deep); border: 1px solid var(--ln); border-radius: 22px; padding: 3px; flex-wrap: wrap; max-width: 100%; box-sizing: border-box; }
 #iv .fk a { font-size: 13.5px; font-weight: 500; color: var(--soft); padding: 5px 13px; border-radius: 999px; text-decoration: none; white-space: nowrap; }
 #iv .fk a b { font-family: var(--num); color: var(--v-mute); margin-right: 6px; font-weight: 500; }
 #iv .fk a:hover { color: var(--v-ink); }

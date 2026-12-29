@@ -34,11 +34,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import DATA_DIR, INFOGRAPHIC_DIR, KST, ROOT, load_json, now_kst, save_json  # noqa: E402
 import bars  # noqa: E402
 import common  # noqa: E402
+import intraday  # noqa: E402
 import kis  # noqa: E402
 import kisfut  # noqa: E402
 import ustreasury  # noqa: E402
 import marketdb  # noqa: E402
 import tradesig  # noqa: E402
+import viewproof  # noqa: E402
+import viewsig  # noqa: E402
 import flow  # noqa: E402
 import morning  # noqa: E402
 import pricealert  # noqa: E402
@@ -983,6 +986,45 @@ def signals_view(watch):
         return None
 
 
+def view_bars():
+    """'신호' 화면용 지수·선물 일봉 (장이 끝날 때마다 한 번). 새로 받은 것이 있으면 True"""
+    key, secret, _ = kis.credentials() if SRC["kis"] else ("", "", "")
+    if not key:
+        return False
+    try:
+        n, bad = viewsig.fill(kis.Kis(key, secret))
+        if n or bad:
+            log("지수 일봉 %d개%s" % (n, " · 실패 " + "; ".join("%s %s" % x for x in list(bad.items())[:5]) if bad else ""))
+        return n > 0
+    except Exception as e:  # noqa: BLE001
+        log("지수 일봉 실패: %s" % e)
+        return False
+
+
+def daily_fill():
+    """앱을 켜지 않은 날에도 신호를 계산할 수 있게 지수 일봉과 지수 수급만 받는다 (briefing.py가 부름)"""
+    apply_settings()
+    view_bars()
+    key, secret, _ = kis.credentials() if SRC["kis"] else ("", "", "")
+    if key:
+        flow.fill(kis.Kis(key, secret), [])
+
+
+def views_view(watch):
+    """'신호' 화면: 국외·국내·종목의 롱·숏·관망 판단 (모아 둔 일봉으로 계산만). 문제가 있으면 None"""
+    try:
+        used = {}
+        out = viewsig.view(watch, None, used)
+    except Exception as e:  # noqa: BLE001
+        log("신호 판단 실패: %s" % e)
+        return None
+    try:
+        out["charts"] = viewproof.write(used)  # 판단에 쓴 일봉으로 그린 차트 자료 (data/view-charts.js)
+    except Exception as e:  # noqa: BLE001
+        log("신호 차트 실패: %s" % e)
+    return out
+
+
 def flow_view(watch):
     """외국인·기관 수급 (모아 둔 것만). 문제가 있으면 None"""
     try:
@@ -1010,6 +1052,10 @@ def refresh(watch=None):
             quotes.update(kq)
             kinfo["errors"] = kerr
             kinfo["count"] = len(kq)
+            try:  # 함께 온 나스닥 선물 1분봉을 모아 둔다 ('신호' 차트의 30분·1시간 봉)
+                intraday.keep(kis.MINUTES)
+            except Exception as e:  # noqa: BLE001
+                log("분봉 저장 실패: %s" % e)
         except Exception as e:  # noqa: BLE001
             kinfo["error"] = str(e)[:200]
         if not kinfo["error"]:
@@ -1094,7 +1140,7 @@ def refresh(watch=None):
         "yahoo": {"pause_until": ys.get("pause_until", 0), "last_error": ys.get("last_error", "")},
         "crypto": crypto or (old.get("crypto") if SRC["upbit"] else None),
         "settings": {"period_sec": cfg["market_period_sec"], "background": cfg["market_background"], "sources": dict(SRC), "news_sec": NEWS_SEC},
-        "brief": read_brief(), "kr_rates": kr_rates, "oi": oi_view(), "signals": signals_view(watch), "flow": flow_view(watch), "morning": morning.view(), "config": config(watch), "kis": kinfo, "kr_breadth": breadth,
+        "brief": read_brief(), "kr_rates": kr_rates, "oi": oi_view(), "signals": signals_view(watch), "views": views_view(watch), "flow": flow_view(watch), "morning": morning.view(), "config": config(watch), "kis": kinfo, "kr_breadth": breadth,
         "source": ("한국투자증권 Open API" + (" + Yahoo" if any(q.get("src") == "yahoo" for q in quotes.values()) else "") if kinfo["count"]
                    else "Yahoo Finance(지연 시세 포함)") + " · 업비트 · Google 뉴스",
     }
@@ -1126,6 +1172,9 @@ def refresh(watch=None):
                 write_out(data)
         except Exception as e:  # noqa: BLE001
             log("신호용 일봉 실패: %s" % e)
+    if key and not kinfo["error"] and view_bars():
+        data["views"] = views_view(watch)
+        write_out(data)
     if key and not kinfo["error"]:
         try:  # 외국인·기관 수급 (평일 장이 끝난 뒤 두 번)
             n_, bad_ = flow.fill(kis.Kis(key, secret), [x["symbol"] for x in watch.get("kr", [])])
