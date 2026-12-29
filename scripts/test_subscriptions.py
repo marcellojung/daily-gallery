@@ -54,6 +54,19 @@ class Subscriptions(unittest.TestCase):
         sub.handle(dict(action="pause", item=row))
         self.assertFalse(sub.common.parse_channels(path.read_text(encoding="utf-8")))
 
+    def test_windows_notepad(self):  # 윈도우 메모장은 줄 끝이 CRLF이고 앞에 BOM이 붙기도 한다
+        for bom in (b"", b"\xef\xbb\xbf"):
+            path = self.files["blog"]
+            original = bom + "# 목록\r\n- 테스트 | https://blog.naver.com/foobar\r\n".encode("utf-8")
+            path.write_bytes(original)
+            row = sub.handle({})["items"][0]
+            paused = sub.handle(dict(action="pause", item=row))["items"][0]
+            self.assertTrue(paused["paused"])
+            self.assertNotIn(b"\r\r", path.read_bytes())
+            sub.handle(dict(action="resume", item=paused))
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual([p.name for p in path.parent.iterdir() if p.name.startswith("tmp")], [])  # 임시 파일이 남지 않는다
+
     def test_invalid(self):
         for value in ['file:///tmp/a', 'https://blog.naver.com.bad/abc', 'https://youtube.com/watch?v=abc', '@a%0Ab']:
             with self.assertRaises(ValueError):
