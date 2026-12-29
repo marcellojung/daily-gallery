@@ -1,5 +1,6 @@
 @echo off
 rem Daily Gallery setup for Windows. Keep this file ASCII only.
+setlocal
 set PYTHONUTF8=1
 chcp 65001 >nul
 cd /d "%~dp0"

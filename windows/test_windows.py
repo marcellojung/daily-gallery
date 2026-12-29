@@ -72,7 +72,7 @@ class Fake(unittest.TestCase):
         self.addCleanup(self.s.shutdown)
 
     def put(self, rel, text):
-        with open(os.path.join(self.root, *rel.split("/")), "w", encoding="utf-8") as f:
+        with open(os.path.join(self.root, *rel.split("/")), "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
 
     def req(self, path, body=None, cookie=True, **head):

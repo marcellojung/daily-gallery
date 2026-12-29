@@ -223,14 +223,14 @@ class Gallery:
         try:
             with open(os.path.join(self.data, "app-update.log"), "a", encoding="utf-8") as log:
                 log.write("\n===== %s %s =====\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), TARGETS[target][0]))
-                p = subprocess.Popen([python(), os.path.join(self.root, "scripts", "update.py"), "--source", "app", "--target", target],
-                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=self.root, env=env(), encoding="utf-8", errors="replace", **HIDE)
-                for line in p.stdout:
-                    log.write(line)
-                    log.flush()
-                    last = re.sub(r"^\[[^\]]+\]\s*", "", line.strip()) or last
-                    self.set(text=last)
-                code = p.wait()
+                with subprocess.Popen([python(), os.path.join(self.root, "scripts", "update.py"), "--source", "app", "--target", target],
+                                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=self.root, env=env(), encoding="utf-8", errors="replace", **HIDE) as p:
+                    for line in p.stdout:
+                        log.write(line)
+                        log.flush()
+                        last = re.sub(r"^\[[^\]]+\]\s*", "", line.strip()) or last
+                        self.set(text=last)
+                code = p.returncode
         except OSError as e:
             last = "실행하지 못했어요: %s" % e
         self.mine = False
