@@ -12,6 +12,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import osdep  # noqa: E402
 from common import QUEUE_DIR, SUMMARY_DIR, load_json, now_kst, settings, summary_exists  # noqa: E402
 
 STOP_AFTER_FAILS = 3  # 연달아 이만큼 실패하면 멈춤 (Claude 사용량 한도·로그인 풀림). 남은 것은 다음에
@@ -68,6 +69,8 @@ def log(msg):
 
 
 def find_claude():
+    if osdep.WIN:
+        return osdep.tool("claude") or None
     home = os.path.expanduser("~")
     for p in (shutil.which("claude"), os.path.join(home, ".local/bin/claude"), "/opt/homebrew/bin/claude",
               "/usr/local/bin/claude", os.path.join(home, ".claude/local/claude")):
@@ -106,7 +109,7 @@ def summarize_one(claude, item):
     workdir = tempfile.mkdtemp(prefix="dg-sum-")
     try:
         r = subprocess.run(cmd, input=json.dumps(payload, ensure_ascii=False), capture_output=True,
-                           text=True, timeout=TIMEOUT, cwd=workdir)
+                           text=True, encoding="utf-8", timeout=TIMEOUT, cwd=workdir)
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
     if r.returncode != 0:

@@ -1,5 +1,4 @@
 """관리 화면의 구독 편집. 수집기가 읽는 Markdown에서 바꾼 줄만 교체한다."""
-import fcntl
 import os
 from pathlib import Path
 import re
@@ -7,6 +6,7 @@ import tempfile
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 import xml.etree.ElementTree as ET
 
+import osdep
 import common
 import fetch_blogs as blogs
 import fetch_youtube as yt
@@ -79,16 +79,15 @@ def read(path):
 def change(path, original, lines):
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
         temp = Path(f.name)
-        try:
-            f.write("".join(lines).encode("utf-8"))
-            f.flush()
-            if read(path) != original:
-                raise ValueError("목록이 바뀌었어요. 새로고침해 주세요.")
-            if path.exists():
-                temp.chmod(path.stat().st_mode & 0o777)
-            os.replace(temp, path)
-        finally:
-            temp.unlink(missing_ok=True)
+        f.write("".join(lines).encode("utf-8"))
+    try:  # 윈도우는 열려 있는 파일을 옮기거나 지우지 못해서 닫은 뒤에 바꾼다
+        if read(path) != original:
+            raise ValueError("목록이 바뀌었어요. 새로고침해 주세요.")
+        if path.exists():
+            temp.chmod(path.stat().st_mode & 0o777)
+        os.replace(temp, path)
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def handle(req):
@@ -96,8 +95,7 @@ def handle(req):
     if action == "preview":
         return {"ok": True, "preview": preview(req.get("url"))}
     Path(common.DATA_DIR).mkdir(exist_ok=True)
-    with open(os.path.join(common.DATA_DIR, "subscriptions.lock"), "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with osdep.lock(os.path.join(common.DATA_DIR, "subscriptions.lock"), 60):
         originals = {k: read(p) for k, p in FILES.items()}
         docs = {k: v.decode("utf-8").splitlines(True) for k, v in originals.items()}
         all_rows = [r for k in docs for r in rows(k, docs[k])]

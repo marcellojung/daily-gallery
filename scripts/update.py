@@ -12,7 +12,6 @@
                                               # (유튜브 요약 탭의 '자막 다시 받기' 버튼)
 """
 import argparse
-import fcntl
 import os
 import subprocess
 import sys
@@ -20,6 +19,7 @@ import time
 from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import osdep  # noqa: E402
 from common import DATA_DIR, KST, ensure_dirs, load_json, mac_notify, now_kst, save_json, settings, update_slots  # noqa: E402
 
 LAST_PATH = os.path.join(DATA_DIR, "last_update.json")
@@ -97,7 +97,7 @@ def wait_online(limit=NET_WAIT_SEC):
     until, told = time.time() + limit, False
     while True:
         for url in NET_HOSTS:
-            r = subprocess.run(["curl", "-s", "-o", "/dev/null", "--max-time", "8", url], capture_output=True)
+            r = subprocess.run(["curl", "-s", "-o", os.devnull, "--max-time", "8", url], capture_output=True)
             if r.returncode == 0:
                 return True
         if time.time() >= until:
@@ -109,12 +109,8 @@ def wait_online(limit=NET_WAIT_SEC):
 
 
 def keep_awake():
-    """이 스크립트가 도는 동안 맥이 저절로 잠들지 않게 한다. 끝나면 caffeinate도 같이 끝난다(뚜껑을 닫으면 그래도 잠듦)."""
-    try:
-        subprocess.Popen(["/usr/bin/caffeinate", "-i", "-s", "-w", str(os.getpid())],
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except OSError:
-        pass
+    """이 스크립트가 도는 동안 컴퓨터가 저절로 잠들지 않게 한다"""
+    osdep.keep_awake()
 
 
 NOTIFY_PATH = os.path.join(DATA_DIR, "notify_state.json")
@@ -323,7 +319,7 @@ def run_subs(args):
     save_json(LAST_PATH, rec)
     build.main()  # 결과 반영
     if not fetch_youtube.find_ytdlp():
-        msg = "자막 도구(yt-dlp)가 없어요 — 터미널에서 brew install yt-dlp"
+        msg = "자막 도구(yt-dlp)가 없어요 — 터미널에서 brew install yt-dlp" if not osdep.WIN else "자막 도구(yt-dlp)가 없어요 — PowerShell에서 winget install --id yt-dlp.yt-dlp"
     elif not total:
         msg = "설명 기반 요약이 없어요"
     else:
@@ -393,10 +389,9 @@ def work(args):
         except Exception as exc:
             print("새 공시 확인 실패: %s" % exc, flush=True)
 
-    lock = open(os.path.join(DATA_DIR, "update.lock"), "w")
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+        lock = osdep.lock(os.path.join(DATA_DIR, "update.lock"))  # noqa: F841  이 함수가 끝날 때까지 들고 있는다
+    except osdep.Busy:
         print("이미 업데이트가 실행 중이에요.", flush=True)
         return 0
 

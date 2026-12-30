@@ -18,6 +18,7 @@ from datetime import timedelta
 from urllib.parse import urlencode
 from xml.etree import ElementTree
 
+import osdep
 import common
 import kis
 import pricealert
@@ -27,7 +28,7 @@ API = "https://opendart.fss.or.kr/api/"
 VIEWER = "https://dart.fss.or.kr/dsaf001/main.do?rcpNo="
 CORPS = os.path.join(DATA_DIR, "dart-corps.json")
 CACHE = os.path.join(DATA_DIR, "company-cache.json")
-CURL = "/usr/bin/curl" if os.path.exists("/usr/bin/curl") else "curl"
+CURL = osdep.CURL
 FIN_TTL, DISC_TTL, CORP_TTL = 86400, 1800, 7 * 86400
 SHOW = 8
 # 지분 보고, 증권사가 날마다 내는 발행 서류, 계열사끼리의 정기 거래(특수관계인…, 동일인등출자계열회사…)
@@ -59,7 +60,7 @@ def dart_key():
 def _get(path, key, params=None, timeout=15):
     """응답 그대로(bytes). 키가 든 주소는 명령줄에 남지 않게 표준입력으로 넘긴다."""
     url = API + path + "?" + urlencode(dict(params or {}, crtfc_key=key))
-    r = subprocess.run([CURL, "-sS", "--fail", "--compressed", "--max-time", str(timeout), "-K", "-"],
+    r = subprocess.run([CURL, "-sS", "--fail", *osdep.GZ, "--max-time", str(timeout), "-K", "-"],
                        input=('url = "%s"\n' % url).encode(), capture_output=True)
     if r.returncode != 0:
         raise DartError("OpenDART에 연결하지 못했어요 (%s)" % r.returncode)

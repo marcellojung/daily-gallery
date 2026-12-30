@@ -29,6 +29,7 @@ from datetime import timedelta
 from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import osdep  # noqa: E402
 import common  # noqa: E402
 from common import DATA_DIR, ROOT, load_json, now_kst, save_json  # noqa: E402
 
@@ -114,7 +115,7 @@ def save_watch(w):
 
 
 def curl(url, timeout=20):
-    r = subprocess.run(["/usr/bin/curl", "-sS", "--compressed", "--max-time", str(timeout), "-A", UA, "-w", "\n%{http_code}", url],
+    r = subprocess.run([osdep.CURL, "-sS", *osdep.GZ, "--max-time", str(timeout), "-A", UA, "-w", "\n%{http_code}", url],
                        capture_output=True)
     if r.returncode != 0:
         raise RuntimeError("curl 실패(%s): %s" % (r.returncode, r.stderr.decode("utf-8", "ignore").strip()[:140]))

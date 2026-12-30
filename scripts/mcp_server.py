@@ -15,6 +15,7 @@ import sqlite3
 import sys
 import time
 from datetime import timedelta
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mentions  # noqa: E402
@@ -57,9 +58,9 @@ def connect():
     paths = [os.path.join(DATA_DIR, n) for n in ("gallery.db", "market.db")]
     if not os.path.exists(paths[0]):
         raise ToolError("아직 모은 자료가 없어요 (data/gallery.db 없음)")
-    c = sqlite3.connect("file:%s?mode=ro" % paths[0].replace("?", "%3f"), uri=True, timeout=5)
+    c = sqlite3.connect(Path(paths[0]).as_uri() + "?mode=ro", uri=True, timeout=5)
     if os.path.exists(paths[1]):
-        c.execute("ATTACH DATABASE ? AS market", ("file:%s?mode=ro" % paths[1].replace("?", "%3f"),))
+        c.execute("ATTACH DATABASE ? AS market", (Path(paths[1]).as_uri() + "?mode=ro",))
     c.set_authorizer(_guard)  # 여기부터는 ATTACH·PRAGMA·쓰기 모두 막힌다
     c.row_factory = sqlite3.Row
     return c

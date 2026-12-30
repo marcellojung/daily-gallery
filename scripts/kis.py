@@ -15,8 +15,9 @@ import tempfile
 import threading
 import time
 import zipfile
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
+import osdep
 from common import DATA_DIR, KST, ROOT, load_json, now_kst
 
 BASE = "https://openapi.koreainvestment.com:9443"
@@ -27,7 +28,7 @@ MINUTE_FILE = os.path.join(DATA_DIR, "kis-minutes.json")
 H52_FILE = os.path.join(DATA_DIR, "kis-h52.json")
 MASTER_FILE = os.path.join(DATA_DIR, "kis-frgn-master.json")
 OVERRIDE_FILE = os.path.join(ROOT, "kis_codes.json")
-CURL = "/usr/bin/curl" if os.path.exists("/usr/bin/curl") else "curl"
+CURL = osdep.CURL
 INTERVAL = 0.08  # 요청 사이 최소 간격(초). 실전 계정 초당 20건 제한보다 넉넉히
 
 # 국내 업종지수 코드
@@ -252,11 +253,7 @@ def _fp(key):
 
 # ---------------------------------------------------------------- 시간 도우미
 def _et_now():
-    try:
-        from zoneinfo import ZoneInfo
-        return datetime.now(ZoneInfo("America/New_York"))
-    except Exception:  # noqa: BLE001
-        return datetime.now(timezone(timedelta(hours=-5)))
+    return datetime.now(osdep.new_york())
 
 
 def kr_state(now=None):

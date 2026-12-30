@@ -20,6 +20,7 @@ from datetime import datetime, timedelta
 import kis
 import marketdb
 import viewsig
+import osdep
 from common import KST, load_json, now_kst, settings
 from tradesig import sma
 
@@ -241,8 +242,7 @@ OPEN, SHUT = 570, 960  # 미국 본장 09:30~16:00 (현지, 분)
 
 def _ny(t):
     """그 시각의 뉴욕 (날짜, 요일, 0시부터 몇 분)"""
-    from zoneinfo import ZoneInfo
-    d = datetime.fromtimestamp(t, ZoneInfo("America/New_York"))
+    d = datetime.fromtimestamp(t, osdep.new_york())
     return d.strftime("%Y%m%d"), d.weekday(), d.hour * 60 + d.minute
 
 

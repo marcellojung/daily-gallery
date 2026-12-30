@@ -21,6 +21,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import osdep  # noqa: E402
 from common import (CHANNELS_MD, DATA_DIR, KST, QUEUE_DIR, ROOT, VIDEO_ID_RE, ensure_dirs,  # noqa: E402
                     load_json, now_kst, parse_channels, save_json, summary_exists)
 
@@ -124,6 +125,8 @@ def parse_time(s):
 
 
 def find_ytdlp():
+    if osdep.WIN:
+        return osdep.tool("yt-dlp") or None
     home = os.path.expanduser("~")
     cands = [shutil.which("yt-dlp"), "/opt/homebrew/bin/yt-dlp", "/usr/local/bin/yt-dlp",
              os.path.join(home, ".local/bin/yt-dlp")]
@@ -202,6 +205,8 @@ def _has_file(base, names, depth=3):
 def _detect_browsers():
     """쿠키 파일이 실제로 있는 브라우저들 (yt-dlp --cookies-from-browser 이름). 앞쪽이 우선."""
     home = _home()
+    if osdep.WIN:  # 윈도우의 크롬·엣지 쿠키는 다른 프로그램이 풀 수 없게 잠겨 있어서 파이어폭스만 쓴다
+        return ["firefox"] if _has_file(os.path.join(os.environ.get("APPDATA", ""), "Mozilla", "Firefox", "Profiles"), ("cookies.sqlite",)) else []
     found = []
     safari = os.path.join(home, "Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies")
     try:  # Safari 쿠키는 '전체 디스크 접근' 권한이 있어야 읽힌다. 열어 봐서 되면 쓴다(키체인 창이 뜨지 않음).

@@ -371,7 +371,7 @@
   function wheel(e) {
     var s = G && e.target.closest && e.target.closest(".vc-svg"); if (!s) return;
     var step = e.deltaMode ? 16 : 1, dx = e.deltaX * step, dy = e.deltaY * step;
-    if (e.ctrlKey || e.metaKey) { e.preventDefault(); scale(Math.exp(Math.max(-60, Math.min(60, dy)) * (e.ctrlKey ? .01 : .004)), spot(e).x); }  // 크롬은 두 손가락 벌리기를 ctrl+스크롤로 보낸다
+    if (e.ctrlKey || e.metaKey) { e.preventDefault(); scale(Math.exp(Math.max(-60, Math.min(60, dy)) * (e.ctrlKey && Math.abs(dy) < 40 ? .01 : .004)), spot(e).x); }  // 크롬은 두 손가락 벌리기를 잘게 나눈 ctrl+스크롤로 보낸다. 큰 값은 마우스 휠 한 칸
     else if (Math.abs(dx) > Math.abs(dy) && !G.whole) { e.preventDefault(); var v = st.view || G.view; look([v[0] + dx / G.slot, v[1]]); }  // 위아래 스크롤은 화면을 넘기는 데 그대로 쓴다
   }
   // 사파리·맥 앱은 두 손가락 벌리기를 gesture 사건으로 보낸다

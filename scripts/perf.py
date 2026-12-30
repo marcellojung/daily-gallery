@@ -29,6 +29,7 @@ from datetime import timedelta
 
 import db
 import networth
+import osdep
 from common import DATA_DIR, now_kst
 
 INBOX = os.path.join(DATA_DIR, "banksalad")
@@ -145,7 +146,7 @@ def _cfb(data):
 
 
 def _aes_cbc(key, iv, data):
-    """AES-CBC 풀기(덧붙임 없음). 맥은 시스템 함수, 없으면 openssl"""
+    """AES-CBC 풀기(덧붙임 없음). 맥은 시스템 함수, 윈도우는 직접 계산(openssl이 없다), 나머지는 openssl"""
     if sys.platform == "darwin":
         try:
             lib = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
@@ -156,10 +157,64 @@ def _aes_cbc(key, iv, data):
                 return out.raw[:moved.value]
         except (OSError, AttributeError):
             pass
+    if osdep.WIN:
+        return _aes_plain(key, iv, data)
     r = subprocess.run(["openssl", "enc", "-d", "-aes-%d-cbc" % (len(key) * 8), "-nopad", "-K", key.hex(), "-iv", iv.hex()], input=data, capture_output=True)
     if r.returncode != 0:
         raise PerfError("비밀번호 걸린 파일을 풀지 못했어요. 비밀번호를 없앤 엑셀로 올려 주세요")
     return r.stdout
+
+
+def _aes_tables():
+    """AES의 S-box와, 한 바이트를 되돌리는 표 4개 (FIPS 197)"""
+    exp, log, x = [0] * 512, [0] * 256, 1
+    for i in range(255):
+        exp[i], log[x] = x, i
+        x ^= x << 1  # 3을 곱함
+        x ^= 0x11B if x & 0x100 else 0
+    exp[255:510] = exp[:255]
+    mul = lambda a, b: exp[log[a] + log[b]] if a and b else 0  # noqa: E731
+    box, inv = [], [0] * 256
+    for v in range(256):
+        q = exp[255 - log[v]] if v else 0
+        r = 0x63
+        for n in range(5):
+            r ^= (q << n | q >> (8 - n)) & 0xFF
+        box.append(r)
+        inv[r] = v
+    t0 = [mul(v, 14) << 24 | mul(v, 9) << 16 | mul(v, 13) << 8 | mul(v, 11) for v in inv]
+    return box, inv, [[(t >> 8 * n | t << (32 - 8 * n)) & 0xFFFFFFFF for t in t0] for n in range(4)]
+
+
+def _aes_plain(key, iv, data):
+    """AES-CBC 풀기를 파이썬으로 (윈도우용). 몇 MB까지는 몇 초면 된다"""
+    if len(key) not in (16, 24, 32) or len(iv) != 16 or len(data) % 16:
+        raise PerfError("비밀번호 걸린 파일을 풀지 못했어요. 비밀번호를 없앤 엑셀로 올려 주세요")
+    box, inv, (t0, t1, t2, t3) = _aes_tables()
+    sub = lambda v: box[v >> 24] << 24 | box[v >> 16 & 255] << 16 | box[v >> 8 & 255] << 8 | box[v & 255]  # noqa: E731
+    nk = len(key) // 4
+    w, rounds, rcon = list(struct.unpack(">%dI" % nk, key)), nk + 6, 1
+    for i in range(nk, 4 * (rounds + 1)):
+        t = w[-1]
+        if i % nk == 0:
+            t = sub((t << 8 | t >> 24) & 0xFFFFFFFF) ^ rcon << 24
+            rcon = rcon << 1 ^ (0x11B if rcon & 0x80 else 0)
+        elif nk > 6 and i % nk == 4:
+            t = sub(t)
+        w.append(w[i - nk] ^ t)
+    f, z = w[-4:], w[:4]
+    mid = [[t0[box[v >> 24]] ^ t1[box[v >> 16 & 255]] ^ t2[box[v >> 8 & 255]] ^ t3[box[v & 255]] for v in w[4 * r:4 * r + 4]] for r in range(rounds - 1, 0, -1)]
+    src, out, prev = struct.unpack(">%dI" % (len(data) // 4), data), [], struct.unpack(">4I", iv)
+    for i in range(0, len(src), 4):
+        cur = src[i:i + 4]
+        a, b, c, d = cur[0] ^ f[0], cur[1] ^ f[1], cur[2] ^ f[2], cur[3] ^ f[3]
+        for k0, k1, k2, k3 in mid:
+            a, b, c, d = (t0[a >> 24] ^ t1[d >> 16 & 255] ^ t2[c >> 8 & 255] ^ t3[b & 255] ^ k0, t0[b >> 24] ^ t1[a >> 16 & 255] ^ t2[d >> 8 & 255] ^ t3[c & 255] ^ k1,
+                          t0[c >> 24] ^ t1[b >> 16 & 255] ^ t2[a >> 8 & 255] ^ t3[d & 255] ^ k2, t0[d >> 24] ^ t1[c >> 16 & 255] ^ t2[b >> 8 & 255] ^ t3[a & 255] ^ k3)
+        for n, (p, q, r, s) in enumerate(((a, d, c, b), (b, a, d, c), (c, b, a, d), (d, c, b, a))):
+            out.append((inv[p >> 24] << 24 | inv[q >> 16 & 255] << 16 | inv[r >> 8 & 255] << 8 | inv[s & 255]) ^ z[n] ^ prev[n])
+        prev = cur
+    return struct.pack(">%dI" % len(out), *out)
 
 
 def _decrypt(data, pw):

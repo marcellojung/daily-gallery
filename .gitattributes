@@ -1,0 +1,4 @@
+# 윈도우 명령 파일은 줄 끝이 CRLF여야 하고, 맥 명령 파일은 LF여야 한다
+*.bat text eol=crlf
+*.command text eol=lf
+*.sh text eol=lf

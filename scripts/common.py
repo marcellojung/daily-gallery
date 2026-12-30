@@ -2,8 +2,11 @@
 import json
 import os
 import re
-import subprocess
+import sys
 from datetime import datetime, timedelta, timezone
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import osdep  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KST = timezone(timedelta(hours=9))
@@ -37,13 +40,8 @@ def load_json(path, default):
 
 
 def mac_notify(text, title="데일리 갤러리"):
-    """맥 알림 하나. 보냈으면 True (맥 설정에서 꺼 두었는지는 알 수 없다)"""
-    try:
-        return subprocess.run(["/usr/bin/osascript", "-e", "on run argv", "-e",
-                               "display notification (item 1 of argv) with title (item 2 of argv)", "-e", "end run", text, title],
-                              capture_output=True, timeout=15).returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        return False
+    """맥·윈도우 알림 하나. 보냈으면 True (설정에서 꺼 두었는지는 알 수 없다)"""
+    return osdep.notify(text, title)
 
 
 def save_json(path, value):
@@ -161,6 +159,10 @@ SETTINGS_SCHEMA = [
     {"key": "start_tab", "group": "화면", "label": "앱을 열 때 첫 화면", "type": "select", "default": "invest",
      "options": ["invest", "news", "yt", "ideas", "leave"]},
 ]
+for _s in SETTINGS_SCHEMA:  # 윈도우에서는 '맥 알림' 같은 말을 바꿔 보여 준다
+    _s["label"], _s["help"] = osdep.words(_s["label"]), osdep.words(_s.get("help", ""))
+    if "labels" in _s:
+        _s["labels"] = {k: osdep.words(v) for k, v in _s["labels"].items()}
 SETTINGS_DEFAULTS = {s["key"]: s["default"] for s in SETTINGS_SCHEMA}
 
 

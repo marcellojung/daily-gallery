@@ -85,7 +85,7 @@ class Base(unittest.TestCase):
         self.mock(marketdb, "DB", path)
         self.c = I._db()
         self.addCleanup(self.c.close)
-        self.assertEqual(self.c.execute("PRAGMA database_list").fetchone()[2], os.path.realpath(path))  # 진짜 자료를 건드리지 않는다
+        self.assertTrue(os.path.samefile(self.c.execute("PRAGMA database_list").fetchone()[2], path))  # 진짜 자료를 건드리지 않는다
 
     def mock(self, obj, name, val):
         m = patch.object(obj, name, val)

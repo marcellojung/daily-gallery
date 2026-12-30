@@ -94,7 +94,7 @@ def ask(payload):
         raise RuntimeError("Claude Code가 없어요")
     with tempfile.TemporaryDirectory(prefix="dg-brief-") as cwd:
         r = subprocess.run([claude, "-p", ASK, "--model", "sonnet", "--output-format", "json", "--no-session-persistence", "--max-turns", "3", "--tools", ""],
-                           input=payload, capture_output=True, text=True, timeout=600, cwd=cwd)
+                           input=payload, capture_output=True, text=True, encoding="utf-8", timeout=600, cwd=cwd)
     try:
         j = json.loads(r.stdout)
     except ValueError:

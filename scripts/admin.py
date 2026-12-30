@@ -19,28 +19,23 @@ import os
 import plistlib
 import shutil
 import sqlite3
-import subprocess
 import sys
 import time
 from datetime import datetime, timedelta
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import osdep  # noqa: E402
 import common  # noqa: E402
 from common import DATA_DIR, INFOGRAPHIC_DIR, KST, QUEUE_DIR, ROOT, SUMMARY_DIR, load_json, now_kst, save_json  # noqa: E402
 
 SETTINGS_JS = os.path.join(DATA_DIR, "settings.js")
 LAUNCH_AGENT = os.path.expanduser("~/Library/LaunchAgents/local.dailygallery.update.plist")
 LOGS = ["app-update.log", "schedule.log", "fetch.log", "market.log", "newsstand.log", "realestate.log"]
-HOME = os.path.expanduser("~")
-TOOL_DIRS = [HOME + "/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", HOME + "/.claude/local"]
 
 
 def _which(name):
-    for d in TOOL_DIRS:
-        p = os.path.join(d, name)
-        if os.path.isfile(p) and os.access(p, os.X_OK):
-            return p
-    return shutil.which(name) or ""
+    return osdep.tool(name)
 
 
 def _age(path):
@@ -78,7 +73,9 @@ def next_runs(times, n=3):
 
 
 def launchd_info():
-    """앱이 등록한 자동 실행(launchd)이 있는지, 몇 시로 등록됐는지"""
+    """앱이 등록한 자동 실행(맥 launchd, 윈도우 작업 스케줄러)이 있는지, 몇 시로 등록됐는지"""
+    if osdep.WIN:
+        return osdep.task_info()
     if not os.path.exists(LAUNCH_AGENT):
         return {"registered": False, "times": []}
     try:
@@ -98,7 +95,7 @@ def db_stats():
     if not out["size"]:
         return out
     try:
-        con = sqlite3.connect("file:%s?mode=ro" % path, uri=True, timeout=2)
+        con = sqlite3.connect(Path(path).as_uri() + "?mode=ro", uri=True, timeout=2)
         cur = con.cursor()
         cols = [r[1] for r in cur.execute("PRAGMA table_info(videos)")]
         out["videos"] = cur.execute("SELECT COUNT(*) FROM videos").fetchone()[0]
@@ -126,7 +123,7 @@ def market_db_stats():
     if not out["size"]:
         return out
     try:
-        con = sqlite3.connect("file:%s?mode=ro" % path, uri=True, timeout=2)
+        con = sqlite3.connect(Path(path).as_uri() + "?mode=ro", uri=True, timeout=2)
         cur = con.cursor()
         try:
             out["kr_rows"], out["kr_days"], out["kr_first"], out["kr_last"] = cur.execute(
@@ -190,10 +187,9 @@ def running():
     if not r or not r.get("pid"):
         return None
     try:
-        os.kill(int(r["pid"]), 0)
+        return r if osdep.alive(r["pid"]) else None
     except (OSError, ValueError):
         return None
-    return r
 
 
 def market_status():
@@ -335,8 +331,8 @@ def manual(how):
         return {"ok": False, "error": "docs/manual.html이 없어요"}
     if how == "open":
         try:
-            subprocess.run(["/usr/bin/open", MANUAL], check=False, timeout=10)
-        except (OSError, subprocess.SubprocessError) as e:
+            osdep.open_file(MANUAL)
+        except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": "열지 못했어요: %s" % e}
         return {"ok": True, "message": "기본 브라우저로 열었어요"}
     dest_dir = os.path.expanduser("~/Downloads")
@@ -346,10 +342,12 @@ def manual(how):
     try:
         shutil.copyfile(MANUAL, dest)
     except OSError as e:
+        if osdep.WIN:
+            return {"ok": False, "error": "다운로드 폴더에 쓰지 못했어요 (%s)" % e.strerror}
         return {"ok": False, "error": "다운로드 폴더에 쓰지 못했어요 (%s) — 맥 설정 › 개인정보 보호 › 파일 및 폴더에서 허용해 주세요" % e.strerror}
     try:
-        subprocess.run(["/usr/bin/open", "-R", dest], check=False, timeout=10)  # Finder에서 보여 주기
-    except (OSError, subprocess.SubprocessError):
+        osdep.reveal(dest)
+    except Exception:  # noqa: BLE001  보여 주지 못해도 저장은 됐다
         pass
     return {"ok": True, "message": "다운로드 폴더에 저장했어요", "path": dest}
 
