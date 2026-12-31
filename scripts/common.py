@@ -39,9 +39,15 @@ def load_json(path, default):
         return default
 
 
-def mac_notify(text, title="데일리 갤러리"):
-    """맥·윈도우 알림 하나. 보냈으면 True (설정에서 꺼 두었는지는 알 수 없다)"""
-    return osdep.notify(text, title)
+def mac_notify(text, title="데일리 갤러리", go=None):
+    """맥·윈도우 알림 하나. go = 누르면 갈 곳(화면 주소나 종목 기호). 보냈으면 보낸 방법, 못 보냈으면 "" (osdep.notify)"""
+    return osdep.notify(text, title, go)
+
+
+def go_to(syms):
+    """알림을 누르면 갈 곳: 한 종목 이야기면 그 종목 창, 여럿이면 투자 탭 종합"""
+    syms = set(syms)
+    return syms.pop() if len(syms) == 1 else "#invest/all"
 
 
 def save_json(path, value):

@@ -190,7 +190,7 @@
     var name = function (t) { return st.tf ? t.replace(/일선/, "봉선").replace(/(\d)일/g, "$1봉").replace("오늘", "마지막") : t; };
     box.innerHTML = '<div class="vc-top"><div class="vs-n" role="group" aria-label="봉">' + STEP.map(function (r) { return '<button type="button" data-vc-step="' + r[0] + '" aria-pressed="' + (r[0] === st.tf) + '">' + r[1] + "</button>"; }).join("") +
       (st.tf && X.sym === FUT ? '</div><div class="vs-n" role="group" aria-label="무엇으로 볼까">' + [[FUT, "선물"], [ETF, "QQQ"]].map(function (r) { return '<button type="button" data-vc-src="' + r[0] + '" aria-pressed="' + (r[0] === src()) + '">' + r[1] + "</button>"; }).join("") : "") +
-      '</div><div class="vs-n" role="group" aria-label="기간">' + R.map(function (r) { return '<button type="button" data-vc-range="' + r[0] + '" aria-pressed="false">' + r[1] + "</button>"; }).join("") + '</div><div class="vs-n vc-zoom" role="group" aria-label="확대·축소"><button type="button" data-vc-do="out" aria-label="축소" title="축소 (− 키)">−</button><span class="num"></span><button type="button" data-vc-do="in" aria-label="확대" title="확대 (+ 키, 트랙패드 두 손가락 벌리기, ⌘+스크롤)">+</button></div><div class="vs-n vc-tool" role="group" aria-label="선 긋기"></div><div class="vc-ohlc num" aria-live="polite"></div></div>' +
+      '</div><div class="vs-n" role="group" aria-label="기간">' + R.map(function (r) { return '<button type="button" data-vc-range="' + r[0] + '" aria-pressed="false">' + r[1] + "</button>"; }).join("") + '</div><div class="vs-n vc-zoom" role="group" aria-label="확대·축소"><button type="button" data-vc-do="out" aria-label="축소" title="축소 (− 키)">−</button><span class="num"></span><button type="button" data-vc-do="in" aria-label="확대" title="확대 (+ 키, 트랙패드 두 손가락 벌리기, ⌘+스크롤)">+</button></div><div class="vs-n vc-tool" role="group" aria-label="선 긋기"></div>' + (root.GalleryIdeas ? '<div class="vs-n"><button type="button" class="vc-idea" data-vc-do="idea" title="보고 있는 차트를 이미지로 담고 생각을 적어요">＋ 아이디어</button></div>' : "") + '<div class="vc-ohlc num" aria-live="polite"></div></div>' +
       '<div class="vc-key">' + root.ViewChart.LINES.map(function (l) { return '<button type="button" data-vc-line="' + l[0] + '" aria-pressed="' + !st.hide[l[0]] + '" title="' + esc(name(l[2])) + '"><i class="' + l[0] + '"></i>' + name(l[1]) + ' <b class="num" data-vc-v="' + l[0] + '"></b></button>'; }).join("") + '<span class="vc-mykey"></span></div>' +
       '<div class="vc-why"></div><div class="vc-svg" tabindex="0" role="group" aria-label="' + esc(title()) + ' 차트. 좌우 화살표로 봉을 옮기고 +와 −로 확대·축소해요"></div>';
     if (edit.sym !== src()) { edit = { sym: src() }; st.view = null; }
@@ -341,6 +341,7 @@
   function act(k) {
     if (!G) return;
     if (k === "in" || k === "out") { scale(k === "in" ? .7 : 1 / .7); return; }
+    if (k === "idea") { idea(); return; }
     var list = mineOf(src()), h = HIST[src()] || [], see = shown();
     if (k === "l" || k === "h") {
       edit = { sym: src(), tool: edit.tool === k ? null : k };
@@ -353,6 +354,16 @@
       edit = { sym: src(), sel: k === "long" ? edit.sel : null };
     }
     tools(); why(); redraw();
+  }
+  /** 보고 있는 차트를 그은 선까지 이미지로 담아 아이디어 창을 연다 */
+  function idea() {
+    point(null);
+    var keys = [];
+    all('.vc-key button[aria-pressed="true"]', function (b) {
+      var i = b.querySelector("i"), k = i.className, c = getComputedStyle(i).borderTopColor;
+      if (k !== "cloud") keys.push([k === "my" ? "내 선" : b.firstChild.nextSibling.textContent.trim(), c]);
+    });
+    root.GalleryIdeas.add({ sym: X.sym, name: X.name, view: (src() === X.sym ? "" : src() + " ") + (st.tf === 30 ? "30분 봉" : st.tf ? "1시간 봉" : "일봉"), svg: el(".vc-svg svg"), sub: el(".vc-ohlc").textContent.replace(/\s{2,}/g, "  "), keys: keys });
   }
   // ---------------------------------------------------------------- 확대·축소와 옆으로 옮기기
   var hover = null, due = 0;  // 마우스가 있는 자리, 다음 화면에 그릴 예약

@@ -64,6 +64,9 @@ class Fake(unittest.TestCase):
         self.put("data/secret.json", "{}")
         self.put("infographics/2026-12-29.html", "<p>그림</p>")
         self.put("kis.env", "KEY=1")
+        self.put("notes/ideas.md", "메모")
+        self.put("notes/images/20261230-114616-5c794447.png", "그림")
+        self.put("data/telegram.json", "{}")
         shutil.copy(os.path.join(HERE, "bridge.js"), os.path.join(self.root, "windows"))
         self.g = server.Gallery(self.root)
         self.s = server.Server(self.g, 0)
@@ -72,7 +75,9 @@ class Fake(unittest.TestCase):
         self.addCleanup(self.s.shutdown)
 
     def put(self, rel, text):
-        with open(os.path.join(self.root, *rel.split("/")), "w", encoding="utf-8", newline="\n") as f:
+        path = os.path.join(self.root, *rel.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
 
     def req(self, path, body=None, cookie=True, **head):
@@ -112,7 +117,8 @@ class Guard(Fake):
     def test_only_pages(self):
         for p in ("/index.html", "/", "/invest/a.js?v=3", "/data/gallery-data.js?t=1", "/infographics/2026-12-29.html", "/windows/bridge.js"):
             self.assertEqual(self.req(p)[0], 200, p)
-        for p in ("/kis.env", "/data/secret.json", "/scripts/db.py", "/windows/server.py", "/invest/", "/data/", "/invest/../kis.env", "/invest/..%2fkis.env", "/data/..%5c..%5ckis.env",
+        self.assertEqual(self.req("/notes/images/20261230-114616-5c794447.png")[0], 200)
+        for p in ("/kis.env", "/notes/ideas.md", "/notes/images/", "/notes/images/../ideas.md", "/data/telegram.json", "/data/secret.json", "/scripts/db.py", "/windows/server.py", "/invest/", "/data/", "/invest/../kis.env", "/invest/..%2fkis.env", "/data/..%5c..%5ckis.env",
                   "/index.html::$DATA", "/index.html%00.js", "/C:/Windows/win.ini", "//index.html/..", "/data/nope.js", "/.git/config"):
             self.assertEqual(self.req(p)[0], 404, p)
 

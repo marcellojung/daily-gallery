@@ -1391,18 +1391,27 @@
       (native ? '<span>다음 갱신 <b class="num" id="iv-cd" style="color:' + K.hi + '">' + cd(left) + "</b></span>" : '<span>브라우저 보기 · 앱이 받은 파일을 주기마다 다시 읽어요</span>') +
       (errs.length ? '<button class="err miss" data-miss title="누르면 무엇을 왜 못 받았는지 보여요">⚠ ' + errs.length + "종목 못 받음 ›</button>" : "") +
       (lastErr ? '<span class="err">⚠ ' + esc(lastErr) + "</span>" : "") +
-      '<span class="sp"></span><span>' + esc((M && M.source) || "") + "</span>" +
+      '<span class="from" title="' + esc((M && M.source) || "") + '">' + esc((M && M.source) || "") + "</span>" +
       '<button class="rf' + (loading ? " busy" : "") + '" data-rf' + (loading ? " disabled" : "") + '><span class="spin"></span>' + (loading ? "받는 중…" : "↻ 새로고침 (R)") + "</button>";
   }
   function cd(ms) { var s = Math.ceil(ms / 1000); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
   function paintStatus() { var el = document.getElementById("iv-stat"); if (el) el.innerHTML = statusHtml(); }
+  var TAPE_SEC = 90;
   function tape() {
     var syms = ["^KS11", "^KQ11", futNight() ? "KN-K200" : "KF-K200", "ES=F", "NQ=F", "^GSPC", "^IXIC", "^DJI", "^SOX", "^N225", "^HSI", "KRW=X", "^TNX", "CL=F", "GC=F", "KRW-BTC", "KRW-ETH"];
     var one = syms.filter(Q).map(function (s) {
       var q = Q(s), y = isYield(s);
       return '<span class="t num"><b>' + esc(nm(s)) + "</b>" + (y ? q.p.toFixed(3) + "%" : price(s)) + ' <span class="' + cls(q.chp) + '">' + (y ? bp(s) : pct(q.chp)) + "</span></span>";
     }).join("");
-    return one ? '<div class="tape"><div>' + one + one + "</div></div>" : "";
+    // 다시 그려도 흐르던 자리에서 이어지게, 시작하는 자리를 시계로 정한다 (한 바퀴 TAPE_SEC초)
+    return one ? '<div class="tape"><div style="animation-duration:' + TAPE_SEC + "s;animation-delay:-" + (Date.now() / 1000 % TAPE_SEC).toFixed(2) + 's">' + one + one + "</div></div>" : "";
+  }
+  /** 1분 갱신: 줄은 두고 글자만 바꾼다 (마우스를 올려 멈춰 둔 줄도 그대로) */
+  function paintTape() {
+    var el = document.querySelector("#iv .tape"), t = document.createElement("div");
+    if (!el) return;
+    t.innerHTML = tape();
+    if (t.firstChild) el.firstChild.innerHTML = t.firstChild.firstChild.innerHTML; else el.remove();
   }
   function clockHtml() { return "서울 <b>" + tzTime("Asia/Seoul") + "</b> · 뉴욕 <b>" + tzTime("America/New_York") + "</b> · 런던 <b>" + tzTime("Europe/London") + "</b>"; }
 
@@ -1413,7 +1422,7 @@
     if (cur === "all" && M && fr && fr.getAttribute("data-date") === infoDate && document.getElementById("iv-a")) {
       // 1분마다 갱신할 때 인포그래픽은 다시 읽지 않음(읽던 위치 유지)
       var ae2 = document.activeElement, keep2 = ae2 && ae2.id && ae2.id.indexOf("iv-") === 0 ? { id: ae2.id, v: ae2.value, s: ae2.selectionStart } : null;
-      var tp = document.querySelector("#iv .tape"); if (tp) tp.outerHTML = tape();
+      paintTape();
       paintStatus();
       document.getElementById("iv-a").outerHTML = viewAll().split('<section class="pn info-pn"')[0];
       document.getElementById("iv-b").innerHTML = viewAllB();
@@ -1421,15 +1430,15 @@
       return;
     }
     if (cur === "sig" && M && window.ViewSig && window.ViewSig.same(M.views)) {  // 판단은 장이 끝날 때만 바뀌니 보던 차트를 그대로 둔다
-      var tp5 = document.querySelector("#iv .tape"); if (tp5) tp5.outerHTML = tape();
+      paintTape();
       paintStatus(); return;
     }
     if (cur === "pf" && document.getElementById("iv-pf")) {  // 내 성과는 perf.js가 따로 그림 (적던 내용이 지워지지 않게)
-      var tp3 = document.querySelector("#iv .tape"); if (tp3) tp3.outerHTML = tape();
+      paintTape();
       paintStatus(); return;
     }
     if (cur === "re" && reView === "move" && document.getElementById("iv-mv")) {  // 갈아타기 계산도 movecalc.js가 따로 그림
-      var tp4 = document.querySelector("#iv .tape"); if (tp4) tp4.outerHTML = tape();
+      paintTape();
       if (window.MoveCalc) window.MoveCalc.refresh();  // 실거래 자료가 바뀌었으면 단지 목록만 새로
       paintStatus(); return;
     }
@@ -1452,7 +1461,9 @@
         '<div class="foot">시세는 한국투자증권 Open API(<code>kis.env</code>에 키가 있을 때)를 먼저 쓰고, 가상자산은 업비트(원화), 美 2·5년물은 미국 재무부 일별 금리, 한투에서 못 받은 것은 Yahoo Finance로 3분마다 받아요 · 1분마다 갱신 · 뉴스는 Google 뉴스 · 시황 인포그래픽은 매일 아침 Claude가 만들어 저장한 것이에요. 투자 권유가 아니라 참고용 화면이에요. ' +
         "관심종목은 <code>watchlist.json</code>, 히트맵 종목은 <code>scripts/market.py</code>의 BASKET_KR·BASKET_US에서 바꿀 수 있어요.</div>";
     }
+    var wide = [].map.call(main.querySelectorAll("#iv .sgw"), function (e) { return e.scrollLeft; });  // 옆으로 넘겨 둔 표
     main.innerHTML = '<div id="iv">' + head + body + "</div>";
+    [].forEach.call(main.querySelectorAll("#iv .sgw"), function (e, i) { if (wide[i]) e.scrollLeft = wide[i]; });
     fitHeatmaps();
     if (cur === "sig" && window.ViewSig) window.ViewSig.draw();
     if (keep) restoreInput(keep);
@@ -1556,16 +1567,22 @@
         return '<button data-rg="' + o[0] + '" class="' + (o[0] === "1d" ? "on" : "") + '">' + o[1] + "</button>"; }).join("") +
       '</span><span class="seg">' + [["candle", "캔들"], ["line", "선"]].map(function (o) {
         return '<button data-ct="' + o[0] + '" class="' + (o[0] === ctype ? "on" : "") + '">' + o[1] + "</button>"; }).join("") +
-      '</span><span class="rgi" id="iv-rgi"></span></div><div id="iv-dtc">' + bigChart(sym, 720, 240) + "</div>" +
+      '</span><span class="rgi" id="iv-rgi"></span>' + (window.GalleryIdeas ? '<button type="button" class="idb" data-idea title="보고 있는 차트를 이미지로 담고 생각을 적어요">＋ 아이디어</button>' : "") + '</div><div id="iv-dtc">' + bigChart(sym, 720, 240) + "</div>" +
       "<dl>" + [[q.bn ? "주간 종가" : "전일 종가", f(q.pc)], ["고가", f(q.hi)], ["저가", f(q.lo)], ["거래량", vol(q.vol)], ["52주 최고", f(q.h52)], ["52주 최저", f(q.l52)], ["상태", lightText(q.st)],
         ["기준 시각", kst(q.t, true) + (q.stale ? " (지난 값)" : "")], ["출처", q.src === "kis" ? "한국투자증권" : q.src === "upbit" ? "업비트" : q.src === "ust" ? "미국 재무부 (" + (q.asof || "") + ")" : "Yahoo Finance"],
-        ["차트", q.sk === "d" ? "최근 20거래일 (일별)" : "오늘 일중 (5분)"]].map(function (x) { return "<div><dt>" + x[0] + "</dt><dd" + (x[0] === "차트" ? ' id="iv-rgk"' : "") + ">" + esc(x[1]) + "</dd></div>"; }).join("") + "</dl>" + (window.SigView ? window.SigView.detail(M.signals, sym, sigKit) : "") + (window.AlertView && !fut ? window.AlertView.detail(sym) : "") + (window.FlowView ? window.FlowView.detail(M.flow, sym) : "") + (window.MentionView ? window.MentionView.detail(sym) : "") + (window.CompanyView ? window.CompanyView.detail(sym) : "") +
+        ["차트", q.sk === "d" ? "최근 20거래일 (일별)" : "오늘 일중 (5분)"]].map(function (x) { return "<div><dt>" + x[0] + "</dt><dd" + (x[0] === "차트" ? ' id="iv-rgk"' : "") + ">" + esc(x[1]) + "</dd></div>"; }).join("") + "</dl>" + (window.GalleryIdeas ? window.GalleryIdeas.box(sym) : "") + (window.SigView ? window.SigView.detail(M.signals, sym, sigKit) : "") + (window.AlertView && !fut ? window.AlertView.detail(sym) : "") + (window.FlowView ? window.FlowView.detail(M.flow, sym) : "") + (window.MentionView ? window.MentionView.detail(sym) : "") + (window.CompanyView ? window.CompanyView.detail(sym) : "") +
       '<div class="act">' + (fut ? "" : '<button data-tw class="' + (w ? "on" : "") + '">' + (w ? "★ 관심종목 (빼기)" : "☆ 관심종목에 넣기") + "</button>" +
       '<a href="' + esc(link) + '" target="_blank" rel="noopener">' + (kr ? "네이버 증권 ↗" : coin ? "업비트 ↗" : "Yahoo Finance ↗") + "</a>") + '<span class="hint">Esc 닫기 · 통화 ' + esc(q.cur || "") + "</span></div></div></div>";
     document.body.appendChild(el);
     showRange(sym, "1d");  // 기본: 오늘 캔들
     el.addEventListener("click", function (e) {
       if (e.target === el || e.target.closest("[data-x]")) { closeDetail(); return; }
+      if (e.target.closest("[data-idea]")) {
+        var on1 = el.querySelector("[data-rg].on"), g = el.querySelector("#iv-dtc svg"), now = Q(sym) || q;
+        window.GalleryIdeas.add({ sym: sym, name: nm(sym), view: (on1 ? on1.textContent : "1일") + (ctype === "candle" ? " 캔들" : " 선"), svg: g && g.childElementCount > 1 ? g : null,
+          sub: f(now.p) + "  " + pct(now.chp) + "  ·  " + kst(now.t, true) + " 시세" });
+        return;
+      }
       var rb = e.target.closest("[data-rg]");
       if (rb) { showRange(sym, rb.getAttribute("data-rg")); return; }
       var cb = e.target.closest("[data-ct]");
@@ -1711,7 +1728,13 @@
     if (native && !loading && Date.now() - lastFetch() >= periodMs() && Date.now() - lastTry >= 15000) refresh(false);
     if (!native && !lastTry) lastTry = Date.now();
   };
-  window.InvestKit = { deals: function () { return (RE && RE.complexes) || []; }, pyeong: pyeong, esc: esc, cls: cls, pct: pct, panel: panel, toast: toast, native: native, num: sigKit.num, mul: mul, nm: nm, quote: Q, inWatch: inWatch, render: function () { if (onTab()) render(); }, K: function () { return K; } };
+  window.InvestKit = { deals: function () { return (RE && RE.complexes) || []; }, pyeong: pyeong, esc: esc, cls: cls, pct: pct, panel: panel, toast: toast, native: native, num: sigKit.num, mul: mul, nm: nm, quote: Q, inWatch: inWatch, render: function () { if (onTab()) render(); }, K: function () { return K; },
+    /** 어느 탭에서든 종목 창을 연다 */
+    open: function (sym) {
+      if (onTab()) { openDetail(sym); return; }
+      window.addEventListener("hashchange", function () { openDetail(sym); }, { once: true });
+      location.hash = "invest/" + marketOf(sym);
+    } };
   window.leaveInvest = function () { closeDetail(); closeSug(); };
 
   setData(window.MARKET);

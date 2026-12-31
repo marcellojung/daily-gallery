@@ -3,11 +3,13 @@
 다른 스크립트는 이 파일의 함수만 부르고 운영체제를 따지지 않는다. 윈도우 창·예약 등록·설치는 windows/ 폴더에 있다.
 """
 import base64
+import json
 import os
 import subprocess
 import sys
 import time
 from datetime import datetime, timedelta, timezone, tzinfo
+from xml.parsers.expat import ExpatError
 
 WIN = sys.platform == "win32"
 HOME = os.path.expanduser("~")
@@ -142,16 +144,43 @@ def powershell(script, env=None, timeout=30):
                           env=dict(os.environ, **(env or {})), capture_output=True, timeout=timeout, creationflags=0x08000000)  # CREATE_NO_WINDOW
 
 
-def notify(text, title):
-    """화면 알림 하나. 보냈으면 True (설정에서 꺼 두었는지는 알 수 없다)"""
+MAC_APPS = [os.path.join(d, "데일리 갤러리.app", "Contents") for d in
+            (os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dist"), "/Applications", os.path.join(HOME, "Applications"))]
+
+
+def _app_notify(text, title, go):
+    """맥 앱 이름으로 알림을 보낸다. 눌렀을 때 앱이 열리는 것은 이렇게 보낸 알림뿐이다.
+
+    "sent" | "denied"(맥 설정에서 꺼 둠) | ""(앱이 없거나, 아직 허용할지 묻지 않았거나, 보내지 못함)"""
+    import plistlib
+    for c in MAC_APPS:
+        try:
+            with open(os.path.join(c, "Info.plist"), "rb") as f:
+                if not plistlib.load(f).get("DGNotify"):
+                    continue  # 알림을 보낼 줄 모르는 예전 앱. 부르면 창이 하나 더 열린다
+            r = subprocess.run([os.path.join(c, "MacOS", "DailyGallery"), "--notify"], capture_output=True, timeout=15,
+                               input=json.dumps({"title": title, "text": text, "go": go or ""}).encode())
+        except (OSError, ValueError, ExpatError, subprocess.SubprocessError):
+            continue
+        return {0: "sent", 4: "denied"}.get(r.returncode, "")
+    return ""
+
+
+def notify(text, title, go=None):
+    """화면 알림 하나. go = 누르면 갈 곳: "#ideas" 같은 화면 주소나 종목 기호 (맥에서만).
+
+    보냈으면 보낸 방법("app" | "script" | "toast"), 못 보냈으면 "". 윈도우 설정에서 꺼 두었는지는 알 수 없다"""
     try:
         if WIN:
-            return powershell(_TOAST, {"DG_APP": "데일리 갤러리", "DG_TITLE": title, "DG_TEXT": text}).returncode == 0
-        return subprocess.run(["/usr/bin/osascript", "-e", "on run argv", "-e",
+            return "toast" if powershell(_TOAST, {"DG_APP": "데일리 갤러리", "DG_TITLE": title, "DG_TEXT": text}).returncode == 0 else ""
+        how = _app_notify(text, title, go)
+        if how:
+            return "app" if how == "sent" else ""  # 꺼 둔 알림을 다른 이름으로 돌려 보내지 않는다
+        return "script" if subprocess.run(["/usr/bin/osascript", "-e", "on run argv", "-e",
                                "display notification (item 1 of argv) with title (item 2 of argv)", "-e", "end run", text, title],
-                              capture_output=True, timeout=15).returncode == 0
+                                          capture_output=True, timeout=15).returncode == 0 else ""
     except (OSError, subprocess.SubprocessError):
-        return False
+        return ""
 
 
 def open_file(path):

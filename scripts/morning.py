@@ -159,7 +159,7 @@ def make(notify=False, now=None):
     except Exception as e:  # noqa: BLE001
         print("브리핑을 화면에 넣지 못함 (다음 시세 갱신 때 들어감): %s" % e, flush=True)
     if notify:
-        mac_notify(out["head"], "내 종목 브리핑")
+        mac_notify(out["head"], "내 종목 브리핑", "#invest/all")
     return out
 
 

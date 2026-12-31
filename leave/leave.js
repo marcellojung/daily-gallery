@@ -378,7 +378,11 @@
     s.onerror = function () { s.remove(); };
     document.head.appendChild(s);
   }
-  if (native) window.addEventListener("focus", function () { if ($("#lv")) pullFile(); });
+  // 창을 보고 있는 동안에도 (index.html의 pullMarks가 10초마다 부른다). 칸에 적던 것이 있으면 건드리지 않는다
+  window.pullLeave = function () {
+    var a = document.activeElement, typing = a && a.closest("#lv") && (a.isContentEditable || (a.matches("textarea, input:not([type=checkbox]):not([type=radio])") && a.value));
+    if ($("#lv") && !typing) pullFile();
+  };
 
   // ---------- 목표 편집 · 기간 설정 ----------
   var draft = [];

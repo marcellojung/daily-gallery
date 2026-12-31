@@ -86,11 +86,17 @@
   }
 
   // ---------------------------------------------------------------- 앱이 알려 주는 것
+  var waiting = false;
+  /** 자료가 바뀌면 페이지를 새로 연다. 창을 열어 두었거나 적는 중이면 끝날 때까지 미룬다 (index.html의 galleryHold) */
+  function reload() {
+    waiting = !!(window.galleryHold && window.galleryHold());
+    if (waiting) setTimeout(reload, 1000); else location.reload();
+  }
   function listen() {
     var es = new EventSource("/app/events");
     es.addEventListener("state", function (e) { state = JSON.parse(e.data); paint(); if (window.onUpdateState) window.onUpdateState(state); });
     es.addEventListener("info", function (e) { info = JSON.parse(e.data); paint(); });
-    es.addEventListener("reload", function () { location.reload(); });
+    es.addEventListener("reload", function () { if (!waiting) reload(); });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { mount(); listen(); });
   else { mount(); listen(); }

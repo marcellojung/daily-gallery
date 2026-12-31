@@ -23,8 +23,9 @@ youtube/summaries/
 archive/
 # 블로그 인사이트 노트
 insights/
-# 앱에서 추가한 내 아이디어 (원본은 data/gallery.db)
+# 앱에서 추가한 내 아이디어 (원본은 data/gallery.db)와 거기에 붙인 이미지
 notes/ideas.md
+notes/images/
 
 # 한국투자증권 앱키 (투자 탭 시세) — 절대 올리지 않기
 kis.env
