@@ -6,7 +6,7 @@ yt-dlp가 설치돼 있으면 자막(자동 자막 포함)도 함께 저장해 �
 
 사용:  python3 scripts/fetch_youtube.py            # 일반 실행
        python3 scripts/fetch_youtube.py --lookback 48   # 최근 48시간까지 확인
-테스트용: DG_FEED_DIR=<폴더> 를 주면 네트워크 대신 <폴더>/<채널ID>.xml 을 읽는다.
+테스트용: DG_FEED_DIR=<폴더> 를 주면 네트워크 대신 <폴더>/<채널ID>.xml(긴 영상 목록은 <채널ID>.long.xml)을 읽는다.
 """
 import argparse
 import glob
@@ -87,12 +87,30 @@ def resolve_channel_id(url):
     return ""
 
 
-def read_feed(channel_id):
+def read_feed(channel_id, long_only=False):
+    """채널의 최근 영상 15개. long_only면 쇼츠·라이브를 뺀 긴 영상만 (채널ID의 UC를 UULF로 바꾼 재생목록)"""
     test_dir = os.environ.get("DG_FEED_DIR")
     if test_dir:
-        with open(os.path.join(test_dir, channel_id + ".xml"), encoding="utf-8") as f:
+        with open(os.path.join(test_dir, channel_id + (".long.xml" if long_only else ".xml")), encoding="utf-8") as f:
             return f.read()
-    return curl("https://www.youtube.com/feeds/videos.xml?channel_id=" + channel_id)
+    return curl("https://www.youtube.com/feeds/videos.xml?" + ("playlist_id=UULF" + channel_id[2:] if long_only else "channel_id=" + channel_id))
+
+
+def recent_videos(channel_id, since, name=""):
+    """(최근 영상 목록, 다 못 읽었으면 그 이유). 피드는 15개뿐이라 쇼츠를 많이 올리는 채널은 긴 영상이 하루 만에 밀려난다.
+    쇼츠가 섞인 15개가 since까지 거슬러 가지 못할 때만 긴 영상 목록을 한 번 더 읽어 합친다."""
+    vids = parse_feed(read_feed(channel_id))
+    times = [t for t in (parse_time(v["published"]) for v in vids) if t]
+    if not any(v["is_short"] for v in vids) or (times and min(times) <= since):
+        return vids, ""
+    try:
+        have = {v["id"] for v in vids}
+        return vids + [v for v in parse_feed(read_feed(channel_id, long_only=True)) if v["id"] not in have], ""
+    except (RuntimeError, ET.ParseError) as exc:
+        if str(exc) == "HTTP 404":  # 긴 영상이 하나도 없는 채널
+            log("긴 영상 목록이 없어요 [%s]" % (name or channel_id))
+            return vids, ""
+        return vids, "긴 영상 목록을 읽지 못했어요: %s" % exc
 
 
 def parse_feed(xml_text):
@@ -457,7 +475,8 @@ def main(argv=None):
             last_ok = parse_time((ch_state.get(ch["name"]) or {}).get("last_ok_at") or "")
             if last_ok is not None:
                 ch_cutoff = min(ch_cutoff, max(last_ok - timedelta(hours=1), now_kst() - timedelta(hours=CATCHUP_MAX_HOURS)))
-            for v in parse_feed(read_feed(cid)):
+            vids, missed = recent_videos(cid, ch_cutoff, ch["name"])
+            for v in vids:
                 if summary_exists(v["id"]) or os.path.exists(os.path.join(QUEUE_DIR, v["id"] + ".json")):
                     continue
                 if v["id"] in seen and not first:
@@ -485,6 +504,8 @@ def main(argv=None):
                 status["queued"].append({"id": v["id"], "channel": ch["name"], "title": v["title"],
                                          "transcript": bool(transcript)})
                 log("새 영상: [%s] %s (%s)" % (ch["name"], v["title"], "자막 있음" if transcript else "설명만"))
+            if missed:  # 읽은 것은 담아 두고, 실패로 남겨 다음에 이어서 따라잡는다
+                raise RuntimeError(missed)
             cs["ok"] = True
             ch_state[ch["name"]] = {"last_ok_at": now_kst().isoformat(timespec="seconds"), "last_error": "", "fails": 0}
             if first:
