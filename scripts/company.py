@@ -317,7 +317,7 @@ def notify_new(watch, online=lambda: True):
                 new += [(sym, name, x) for x in fresh]
         if new:
             text = " / ".join("%s: %s" % (n, x["t"]) for _, n, x in new[:3]) + (" 외 %d건" % (len(new) - 3) if len(new) > 3 else "")
-            if mac_notify(text, "새 공시 %d건" % len(new)):
+            if mac_notify(text, "새 공시 %d건" % len(new), common.go_to(s for s, _, _ in new)):
                 c.executemany("INSERT OR IGNORE INTO alert_sig VALUES (?,'dart',?,?)", [(s, x["no"], pricealert._now()) for s, _, x in new])
                 c.commit()
         return "새 공시 %d건%s%s" % (len(new), " · " + text if new else "", " · " + "; ".join(bad) if bad else "") if new or bad else ""

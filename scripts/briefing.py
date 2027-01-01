@@ -261,7 +261,7 @@ def run_if_due(online=lambda: True, awake=lambda: None, now=None, fill=_fill):
                 save_json(viewsig.LOG, log)
                 show(v, j)
             elif state[v["id"]].get("ask") == ASK_TRIES or state[v["id"]].get("sub") == SUB_TRIES:
-                mac_notify("%s 모닝브리핑을 읽지 못했어요. 신호 화면의 비교에서 빠져요." % v["day"])
+                mac_notify("%s 모닝브리핑을 읽지 못했어요. 신호 화면의 비교에서 빠져요." % v["day"], go="#invest/sig")
             if fetch_youtube.last_status[0] == "limited":
                 break
     done = settle(log, fill)

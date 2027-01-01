@@ -1203,12 +1203,12 @@ def alert_check(online=lambda: True):
     받은 시세는 일부뿐이라 화면용 시세 파일에는 쓰지 않는다. 할 일이 없으면 "", 했으면 기록할 한 줄을 돌려준다.
     """
     apply_settings()
-    if not pricealert.armed(load_watch()) or not online():
+    if not (pricealert.armed(load_watch()) or pricealert.waiting()) or not online():
         return ""
     with Lock():
         watch = load_watch()
         syms = pricealert.armed(watch)
-        if not syms or time.time() - (load_json(CACHE, {}) or {}).get("fetched_at", 0) < ALERT_SKIP_SEC:
+        if time.time() - (load_json(CACHE, {}) or {}).get("fetched_at", 0) < ALERT_SKIP_SEC:
             return ""  # 앱이 방금 시세를 받으며 확인했음
         quotes, bad = {}, []
         coins = [s for s in syms if UPBIT_RE.match(s)]

@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -147,6 +148,26 @@ class PublishTest(unittest.TestCase):
             self.assertEqual((d["text"], d["due"], d["week"], d["phase"], d["order"]), ("책 읽기", "2026-12-28", None, "week", 1798200000000))
             self.assertEqual(inbox.OPS["todo-done"]({"todo": "t_x1", "on": True, "date": "2026-12-28", "text": "x"}), "")
             self.assertEqual(run.call_args[0][2], {"id": "t_x1", "patch": {"done": True, "doneAt": "2026-12-28"}})
+
+    def test_check_now(self):  # 화면을 보고 있는 동안 5분을 기다리지 않고 확인 (scripts/admin.py)
+        sys.path.insert(0, os.path.join(publish.ROOT, "scripts"))
+        import admin
+        with tempfile.TemporaryDirectory() as d:
+            agent, token, tick = (os.path.join(d, n) for n in ("agent.plist", ".token", ".tick.json"))
+            with mock.patch.object(admin, "PHONE", d), mock.patch.object(admin, "PHONE_AGENT", agent), mock.patch.object(admin.subprocess, "Popen") as run:
+                ask = lambda: admin.handle({"op": "phone"})  # noqa: E731
+                self.assertEqual(ask(), {"ok": True, "on": False})  # 폰을 연결하지 않은 맥
+                open(token, "w").close()
+                self.assertFalse(ask()["on"])  # 자동을 꺼 두었으면 부르지 않는다
+                run.assert_not_called()
+                open(agent, "w").close()
+                self.assertTrue(ask()["started"])
+                self.assertEqual(run.call_args[0][0][1:], [os.path.join(d, "publish.py"), "--tick"])
+                open(tick, "w").close()
+                self.assertFalse(ask()["started"])  # 방금 확인했으면 다시 하지 않는다
+                os.utime(tick, (time.time() - 60,) * 2)
+                self.assertTrue(ask()["started"])
+                self.assertEqual(run.call_count, 2)
 
     def test_only_expected_names(self):
         for name in publish.payloads():

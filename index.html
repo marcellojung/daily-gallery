@@ -189,8 +189,8 @@
   .mdtable th, .mdtable td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
   .mdtable th { background: var(--bg); }
   .card.focus { box-shadow: 0 0 0 2px var(--accent), var(--shadow); }
-  .nm-back { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.35); display: flex; align-items: flex-start; justify-content: center; padding: 10vh 16px 16px; }
-  .nm { width: min(560px, 100%); background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 16px; padding: 18px;
+  .nm-back { position: fixed; inset: 0; z-index: 80; background: rgba(0,0,0,.35); display: flex; align-items: flex-start; justify-content: center; padding: 8vh 16px 16px; }
+  .nm { width: min(560px, 100%); max-height: 90vh; overflow-y: auto; box-sizing: border-box; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 16px; padding: 18px;
         box-shadow: 0 20px 60px rgba(0,0,0,.3); display: grid; gap: 10px; }
   .nm-h { display: flex; justify-content: space-between; align-items: center; font-size: 16px; }
   .nm-h button { border: 0; background: transparent; color: var(--muted); font-size: 18px; cursor: pointer; }
@@ -201,6 +201,18 @@
   .nm textarea { width: 100%; min-height: 120px; resize: vertical; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
                  font: inherit; font-size: 15px; background: var(--bg); color: var(--ink); }
   .nm textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .shots { display: flex; flex-wrap: wrap; gap: 8px; }
+  .shots:empty { display: none; }
+  .shots figure { position: relative; margin: 0; }
+  .shots .see { display: block; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--bg); cursor: zoom-in; }
+  .shots .see:hover, .shots .see:focus-visible { border-color: var(--accent); }
+  .shots img { display: block; height: 96px; width: auto; max-width: 240px; object-fit: cover; }
+  .shots .cut { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; border: 0; border-radius: 50%; background: rgba(0,0,0,.6); color: #fff; font-size: 12px; line-height: 24px; padding: 0; cursor: pointer; }
+  .note .shots { margin-top: 8px; } .note .shots img { height: 140px; max-width: min(340px, 100%); }
+  .nm-pic { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+  .nm.drop { outline: 2px dashed var(--accent); outline-offset: -6px; }
+  .shot-big { position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(0,0,0,.8); border: 0; cursor: zoom-out; }
+  .shot-big img { max-width: 100%; max-height: 100%; border-radius: 8px; }
   .nm-when { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:13px; }
   .nm-when input { background:var(--panel); color:var(--ink); border:1px solid var(--line); border-radius:8px; padding:6px; font:inherit; }
   .nm-when small { color:var(--muted); font-size:12px; }
@@ -212,7 +224,7 @@
   .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
   .btn:disabled { opacity: .6; cursor: default; }
   .nm .err { color: var(--warn); font-size: 13px; }
-  .toast { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 60; background: var(--ink); color: var(--bg);
+  .toast { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 95; background: var(--ink); color: var(--bg);
            padding: 10px 16px; border-radius: 999px; font-size: 14px; box-shadow: 0 6px 20px rgba(0,0,0,.2); }
   .toast a { color: inherit; font-weight: 700; margin-left: 8px; }
   .notes { display: grid; gap: 10px; }
@@ -233,9 +245,9 @@
   .warn { background: var(--warn-soft); color: var(--warn); padding: 8px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 14px; }
 </style>
 <link rel="stylesheet" href="leave/leave.css?v=th2">
-<link rel="stylesheet" href="invest/invest.css?v=sg1">
-<link rel="stylesheet" href="invest/signals.css?v=3">
-<link rel="stylesheet" href="invest/viewsig.css?v=9">
+<link rel="stylesheet" href="invest/invest.css?v=rl1">
+<link rel="stylesheet" href="invest/signals.css?v=5">
+<link rel="stylesheet" href="invest/viewsig.css?v=10">
 <link rel="stylesheet" href="invest/company.css?v=1">
 <link rel="stylesheet" href="invest/mentions.css?v=1">
 <link rel="stylesheet" href="invest/flow.css?v=1">
@@ -273,18 +285,19 @@
 <script src="leave/leave.js"></script>
 <script src="data/market-data.js"></script>
 <script src="invest/signals.js?v=2"></script>
-<script src="invest/invest.js?v=sg2"></script>
+<script src="invest/shot.js?v=1"></script>
+<script src="invest/invest.js?v=rl1"></script>
 <script src="admin/admin.js?v=bar1"></script>
 <script src="invest/networth.js?v=1"></script>
 <script src="invest/perf.js?v=nw1"></script>
 <script src="data/price-alerts.js" onerror="this.remove()"></script>
-<script src="invest/alerts.js?v=3"></script>
+<script src="invest/alerts.js?v=6"></script>
 <script src="invest/company.js?v=2"></script>
 <script src="invest/mentions.js?v=1"></script>
 <script src="invest/flow.js?v=1"></script>
 <script src="data/view-lines.js" onerror="this.remove()"></script>
 <script src="invest/viewchart.js?v=6"></script>
-<script src="invest/viewsig.js?v=12"></script>
+<script src="invest/viewsig.js?v=13"></script>
 <script src="invest/morning.js?v=1"></script>
 <script src="invest/movecalc-config.js?v=2"></script>
 <script src="invest/movecalc-core.js?v=3"></script>
@@ -366,7 +379,7 @@
   window.addEventListener("focus", checkDay);
   function noteCall(payload, cb) {
     if (native) {
-      var req = ++noteReq; notePending[req] = cb;
+      var req = ++noteReq; notePending[req] = cb; saveStart();
       window.webkit.messageHandlers.gallery.postMessage({ action: "note", req: req, payload: payload });
       return;
     }
@@ -374,7 +387,7 @@
     var res = { ok: true };
     if (payload.op === "add") {
       var n = { id: "l" + Date.now(), created_at: nowIso(), updated_at: nowIso(), text: payload.text, source_type: payload.source_type || "free",
-                source_id: payload.source_id || "", source_title: payload.source_title || "", source_url: payload.source_url || "", quote: payload.quote || "", remind_on: payload.remind_on || "", status: "open" };
+                source_id: payload.source_id || "", source_title: payload.source_title || "", source_url: payload.source_url || "", quote: payload.quote || "", remind_on: payload.remind_on || "", status: "open", images: [] };
       notes.unshift(n); res.note = n;
     } else {
       var i = notes.findIndex(function (x) { return String(x.id) === String(payload.id); });
@@ -388,6 +401,7 @@
   window.onNoteSaved = function (req, res) {
     var cb = notePending[req]; delete notePending[req];
     if (!cb) return;
+    saveEnd();
     if (res && res.ok) {
       if (res.note) {
         var i = notes.findIndex(function (x) { return String(x.id) === String(res.note.id); });
@@ -395,7 +409,7 @@
       }
       if (res.deleted != null) notes = notes.filter(function (x) { return String(x.id) !== String(res.deleted); });
     }
-    updateDue(); cb(res || { ok: false });
+    updateDue(); stockNotes(); cb(res || { ok: false });
   };
   function notesFor(type, id) { return notes.filter(function (n) { return n.source_type === type && n.source_id === id; }); }
   function isBlogId(id) { return /^nb-/.test(String(id || "")); }
@@ -435,11 +449,61 @@
   function srcLabel(n) {
     if (n.source_type === "video") return kindName(n.source_id) + " · " + (n.source_title || n.source_id);
     if (n.source_type === "infographic") return "시황 " + dayLabel(n.source_id) + (n.source_title ? " · " + n.source_title : "");
+    if (n.source_type === "stock") return "종목 · " + (n.source_title || n.source_id);
     return n.source_title || "";
   }
 
+  // ---------- 아이디어에 붙인 이미지: 저장된 것은 파일 이름, 새로 붙인 것은 데이터 주소 ----------
+  var MAX_SHOTS = 6;
+  function shotSrc(s) { return /^data:/.test(s) ? s : "notes/images/" + s; }
+  function shotHtml(list, cut) {
+    return '<div class="shots">' + (list || []).map(function (s, i) {
+      return '<figure><button type="button" class="see" data-shot title="크게 보기"><img src="' + esc(shotSrc(s)) + '" alt="붙인 이미지 ' + (i + 1) + '" loading="lazy"></button>' +
+        (cut ? '<button type="button" class="cut" data-cut="' + i + '" aria-label="이미지 ' + (i + 1) + ' 빼기">✕</button>' : "") + "</figure>";
+    }).join("") + "</div>";
+  }
+  function closeShot() { var b = document.querySelector(".shot-big"); if (b) b.remove(); return !!b; }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-shot]"); if (!b) return;
+    closeShot();
+    var big = document.createElement("button"); big.type = "button"; big.className = "shot-big"; big.setAttribute("aria-label", "크게 본 이미지 닫기");
+    big.appendChild(b.querySelector("img").cloneNode());
+    big.onclick = function () { big.remove(); if (b.isConnected) b.focus(); };
+    document.body.appendChild(big); big.focus();
+  });
+  // 창이 겹쳐 있으면 Esc는 맨 위의 것만 닫는다 (이미지 → 아이디어 창 → 종목 창)
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape" || e.isComposing) return;
+    if (closeShot()) e.stopPropagation(); else if (modal) { e.stopPropagation(); closeNoteModal(); }
+  }, true);
+
+  // ---------- 종목 창·신호 차트에서 부르는 것 ----------
+  /** 종목 창에 보일 그 종목의 아이디어 */
+  function stockHtml(sym) {
+    var list = notesFor("stock", sym);
+    return !list.length ? "" : '<h4>내 아이디어 <small>' + list.length + '개 · <a href="#ideas/stock/' + encodeURIComponent(sym) + '">모음에서 보기</a></small></h4>' + list.slice(0, 5).map(function (n) {
+      return '<div class="nt' + (n.status === "done" ? " done" : "") + '"><time>' + esc((n.created_at || "").slice(5, 10).replace("-", "/")) + "</time><div>" + (n.text ? "<p>" + esc(n.text) + "</p>" : "") + shotHtml(n.images) +
+        '</div><button type="button" data-nedit="' + esc(n.id) + '">고치기</button></div>';
+    }).join("");
+  }
+  function stockNotes() { var b = document.getElementById("iv-ideas"); if (b) { b.innerHTML = stockHtml(b.getAttribute("data-s")); b.hidden = !b.innerHTML; } }
+  window.GalleryIdeas = {
+    /** c = {sym, name, view: 어떤 차트, svg: 보고 있는 차트, sub: 그림 위에 적을 시세, keys: 선 이름과 색}. 보고 있는 차트를 이미지로 붙여 창을 연다 */
+    add: function (c) {
+      var title = c.name + (c.view ? " · " + c.view : ""), ctx = { source_type: "stock", source_id: c.sym, source_title: title, source_url: "", quote: "" };
+      if (!native || !c.svg) { openNoteModal(ctx); return; }
+      window.ChartShot.svg(c.svg, { title: title, sub: c.sub, keys: c.keys }).then(function (u) { openNoteModal(ctx, null, [u]); }, function () { openNoteModal(ctx); toast("차트를 이미지로 담지 못했어요. 글은 적을 수 있어요"); });
+    },
+    box: function (sym) { var h = stockHtml(sym); return '<div class="sgd nts" id="iv-ideas" data-s="' + esc(sym) + '"' + (h ? "" : " hidden") + ">" + h + "</div>"; }
+  };
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest && e.target.closest("[data-nsym]"), ed = e.target.closest && e.target.closest("#iv-ideas [data-nedit]");
+    if (a) { e.preventDefault(); window.InvestKit.open(a.getAttribute("data-nsym")); }
+    if (ed) { var n = notes.filter(function (x) { return String(x.id) === ed.getAttribute("data-nedit"); })[0]; if (n) openNoteModal(null, n); }
+  });
+
   var modal = null;
-  function openNoteModal(ctx, editNote) {
+  function openNoteModal(ctx, editNote, shots) {
     closeNoteModal();
     var editing = !!editNote;
     var c = editing ? editNote : ctx;
@@ -450,20 +514,35 @@
       (srcLabel(c) ? '<div class="nm-src">출처 <b>' + esc(srcLabel(c)) + "</b>" + (editing ? "" : '<button type="button" data-nm="nosrc">출처 빼기</button>') + "</div>" : "") +
       (c.quote ? "<blockquote>" + esc(c.quote) + "</blockquote>" : "") +
       '<textarea placeholder="떠오른 생각, 확인해 볼 것, 관련 종목…">' + esc(editing ? editNote.text : "") + "</textarea>" +
+      '<div class="nm-shots"></div>' + (native ? '<div class="nm-pic"><button type="button" class="btn" data-nm="pic">이미지 붙이기</button><span>⌘V로 붙여넣거나 끌어다 놓아도 돼요. 이미지만 저장해도 돼요.</span>' +
+        '<input type="file" accept="image/*" multiple hidden></div>' : '<div class="nm-pic">차트와 이미지는 맥 앱에서 붙일 수 있어요.</div>') +
       '<div class="nm-when"><label for="note-date">다시 볼 날</label><input type="date" id="note-date" value="' + esc(c.remind_on || "") + '">' +
       '<button type="button" class="btn" data-nm="clear-date">해제</button><small>' +
       (native ? "예약 실행 시 오전 8시 이후 한 번 알려요." : "날짜가 되면 내 아이디어에 표시해요.") + '</small></div>' +
       '<div class="err" hidden></div>' +
       '<div class="nm-f"><span class="hint">⌘Enter 저장 · Esc 닫기</span><button type="button" class="btn" data-nm="close">취소</button><button type="button" class="btn primary" data-nm="save">저장</button></div></div>';
     document.body.appendChild(back);
-    modal = { el: back, ctx: ctx, edit: editNote };
-    var ta = back.querySelector("textarea");
+    modal = { el: back, ctx: ctx, edit: editNote, shots: (editing ? editNote.images || [] : shots || []).slice(), reading: 0 };
+    paintShots();
+    var ta = back.querySelector("textarea"), pick = back.querySelector('input[type="file"]');
+    if (pick) {
+      pick.addEventListener("change", function () { addFiles(pick.files); pick.value = ""; });
+      back.addEventListener("paste", function (e) { if (addFiles(e.clipboardData && e.clipboardData.files)) e.preventDefault(); });
+      ["dragenter", "dragover", "dragleave", "drop"].forEach(function (t) {
+        back.addEventListener(t, function (e) {
+          e.preventDefault(); back.querySelector(".nm").classList.toggle("drop", t === "dragenter" || t === "dragover");
+          if (t === "drop") addFiles(e.dataTransfer && e.dataTransfer.files);
+        });
+      });
+    }
     ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
     back.addEventListener("click", function (e) {
-      if (e.target === back) { if (!ta.value.trim()) closeNoteModal(); return; }
+      if (e.target === back) { if (!ta.value.trim() && !modal.shots.length) closeNoteModal(); return; }
+      var cut = e.target.closest("[data-cut]"); if (cut) { modal.shots.splice(+cut.getAttribute("data-cut"), 1); paintShots(); ta.focus(); return; }
       var b = e.target.closest("[data-nm]"); if (!b) return;
       var a = b.getAttribute("data-nm");
       if (a === "close") closeNoteModal();
+      else if (a === "pic") pick.click();
       else if (a === "clear-date") back.querySelector("#note-date").value = "";
       else if (a === "nosrc") { modal.ctx = { source_type: "free", source_id: "", source_title: "", source_url: "", quote: modal.ctx.quote }; var sEl = back.querySelector(".nm-src"); if (sEl) sEl.remove(); ta.focus(); }
       else if (a === "save") submitNote();
@@ -473,17 +552,32 @@
     });
   }
   function closeNoteModal() { if (modal) { modal.el.remove(); modal = null; } }
-  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && modal) closeNoteModal(); });
+  function paintShots() { modal.el.querySelector(".nm-shots").innerHTML = shotHtml(modal.shots, native); }
+  function noteErr(m, t) { var e = m.el.querySelector(".err"); e.hidden = !t; e.textContent = t || ""; }
+  /** 고르거나 붙여넣거나 끌어다 놓은 파일 가운데 이미지만 붙인다. 이미지가 있었으면 true */
+  function addFiles(files) {
+    var m = modal, list = [].filter.call(files || [], function (f) { return /^image\//.test(f.type); });
+    if (!m || !list.length) { if (m && files && files.length) noteErr(m, "이미지 파일만 붙일 수 있어요."); return false; }
+    noteErr(m, "");
+    list.forEach(function (f) {
+      if (m.shots.length + m.reading >= MAX_SHOTS) { noteErr(m, "이미지는 " + MAX_SHOTS + "장까지 붙일 수 있어요."); return; }
+      m.reading++;
+      window.ChartShot.file(f).then(function (u) { m.reading--; m.shots.push(u); if (modal === m) paintShots(); }, function () { m.reading--; noteErr(m, "읽을 수 없는 이미지예요: " + f.name); });
+    });
+    return true;
+  }
   function submitNote() {
     if (!modal) return;
     var m = modal, ta = m.el.querySelector("textarea"), text = ta.value.trim(), err = m.el.querySelector(".err"), btn = m.el.querySelector('[data-nm="save"]');
-    if (!text) { err.hidden = false; err.textContent = "내용을 적어 주세요."; ta.focus(); return; }
+    if (m.reading) { noteErr(m, "이미지를 읽는 중이에요. 잠시 뒤 다시 저장해 주세요."); return; }
+    if (!text && !m.shots.length) { noteErr(m, native ? "내용을 적거나 이미지를 붙여 주세요." : "내용을 적어 주세요."); ta.focus(); return; }
     btn.disabled = true; btn.textContent = "저장 중…";
     var payload = m.edit ? { op: "update", id: m.edit.id, text: text }
       : { op: "add", text: text, source_type: m.ctx.source_type, source_id: m.ctx.source_id, source_title: m.ctx.source_title, source_url: m.ctx.source_url, quote: m.ctx.quote };
     var when = m.el.querySelector("#note-date");
     if (!when.reportValidity()) { btn.disabled = false; btn.textContent = "저장"; return; }
     payload.remind_on = when.value;
+    if (native && (m.shots.length || m.edit)) payload.images = m.shots;
     noteCall(payload, function (res) {
       if (!res.ok) { btn.disabled = false; btn.textContent = "저장"; err.hidden = false; err.textContent = "저장하지 못했어요: " + (res.error || "알 수 없는 오류"); return; }
       closeNoteModal();
@@ -498,9 +592,14 @@
     e.preventDefault();
     openNoteModal(contextFrom(b));
   });
+  // 이 화면에서 누른 것을 앱이 저장하는 중인지 (아래 pullMarks가 옛 파일로 되돌리지 않게)
+  var saving = 0, savedAt = 0;
+  function saveStart() { saving++; savedAt = Date.now(); }
+  function saveEnd() { saving = Math.max(0, saving - 1); savedAt = Date.now(); }
   function setSeen(id, on) {
     if (on) watched[id] = new Date().toISOString(); else delete watched[id];
     if (native) {
+      saveStart();
       window.webkit.messageHandlers.gallery.postMessage({ action: "watch", id: id, on: !!on });
     } else {
       try {
@@ -512,6 +611,7 @@
   }
   // 앱이 저장 결과를 알려준다 (실패하면 화면을 되돌림)
   window.onWatchSaved = function (id, ok, on) {
+    saveEnd();
     if (ok) return;
     if (on) delete watched[id]; else watched[id] = "1";
     route(true);
@@ -520,6 +620,7 @@
   function setLiked(id, on) {
     if (on) liked[id] = new Date().toISOString(); else delete liked[id];
     if (native) {
+      saveStart();
       window.webkit.messageHandlers.gallery.postMessage({ action: "like", id: id, on: !!on });
     } else {
       try {
@@ -530,6 +631,7 @@
     }
   }
   window.onLikeSaved = function (id, ok, on) {
+    saveEnd();
     if (ok) return;
     if (on) delete liked[id]; else liked[id] = "1";
     route(true);
@@ -901,16 +1003,17 @@
       if (src === "one" && state.nOne && !(n.source_type === state.nOne[0] && n.source_id === state.nOne[1])) return false;
       if (src === "video" && n.source_type !== "video") return false;
       if (src === "infographic" && n.source_type !== "infographic") return false;
+      if (src === "stock" && n.source_type !== "stock") return false;
       if (src === "free" && n.source_type !== "free") return false;
       return !q || (n.text + " " + (n.quote || "") + " " + (n.source_title || "")).toLowerCase().indexOf(q) !== -1;
     });
     var openN = notes.filter(function (n) { return n.status !== "done"; }).length;
     var chips = [["all", "전체 " + notes.length], ["due", "다시 볼 것 " + updateDue()], ["open", "진행 중 " + openN], ["done", "완료 " + (notes.length - openN)]].map(function (o) {
       return '<button class="chip ' + (st === o[0] ? "on" : "") + '" data-nst="' + o[0] + '">' + esc(o[1]) + "</button>";
-    }).join("") + '<span class="sep"></span>' + [["all", "모든 출처"], ["infographic", "시황"], ["video", "유튜브·블로그"], ["free", "메모"]].map(function (o) {
+    }).join("") + '<span class="sep"></span>' + [["all", "모든 출처"], ["infographic", "시황"], ["video", "유튜브·블로그"], ["stock", "종목"], ["free", "메모"]].map(function (o) {
       return '<button class="chip ' + (src === o[0] ? "on" : "") + '" data-nsrc="' + o[0] + '">' + esc(o[1]) + "</button>";
     }).join("") + (src === "one" && state.nOne ? '<button class="chip on" data-nsrc="all">' + esc(srcLabel({ source_type: state.nOne[0], source_id: state.nOne[1],
-      source_title: (state.nOne[0] === "video" && videoById(state.nOne[1])) ? videoById(state.nOne[1]).title : "" })).slice(0, 40) + " ✕</button>" : "");
+      source_title: (state.nOne[0] === "video" && videoById(state.nOne[1])) ? videoById(state.nOne[1]).title : state.nOne[0] === "stock" && window.InvestKit ? window.InvestKit.nm(state.nOne[1]) : "" })).slice(0, 40) + " ✕</button>" : "");
     var body = "", day = null;
     if (st === "all" || st === "open") shown.sort(function (a,b) { return Number(!!isDue(b)) - Number(!!isDue(a)); });
     shown.forEach(function (n) {
@@ -924,15 +1027,17 @@
         srcHtml = n.source_url ? '<a href="' + esc(n.source_url) + '" target="_blank" rel="noopener">' + esc(n.source_title) + " ↗</a>" : esc(n.source_title);
       } else if (n.source_type === "infographic") {
         srcHtml = '<a href="#info/' + esc(n.source_id) + '">시황 ' + esc(dayLabel(n.source_id)) + "</a>" + (n.source_title ? " · " + esc(n.source_title) : "");
+      } else if (n.source_type === "stock") {
+        srcHtml = '종목 · <a href="#invest" data-nsym="' + esc(n.source_id) + '">' + esc(n.source_title || n.source_id) + "</a>";
       }
       body += '<article class="note' + (n.status === "done" ? " done" : "") + '"><input type="checkbox" data-ndone="' + esc(n.id) + '"' + (n.status === "done" ? " checked" : "") + ' title="완료 표시">' +
         '<div>' + (n.remind_on && n.status !== "done" ? '<div class="reminder' + (isDue(n) ? " due" : "") + '">' +
           (isDue(n) ? "다시 볼 때예요" : "다시 볼 날") + " · " + esc(n.remind_on) + "</div>" : "") +
-        '<div class="text">' + esc(n.text) + "</div>" + (n.quote ? "<blockquote>" + esc(n.quote) + "</blockquote>" : "") +
+        (n.text ? '<div class="text">' + esc(n.text) + "</div>" : "") + (n.quote ? "<blockquote>" + esc(n.quote) + "</blockquote>" : "") + ((n.images || []).length ? shotHtml(n.images) : "") +
         '<div class="src">' + esc((n.created_at || "").slice(11, 16)) + (srcHtml ? " · " + srcHtml : "") + "</div></div>" +
         '<div class="act"><button data-nedit="' + esc(n.id) + '">고치기</button><button data-ndel="' + esc(n.id) + '">삭제</button></div></article>';
     });
-    if (!notes.length) body = '<div class="empty">아직 담은 아이디어가 없어요.<br>시황 인포그래픽이나 유튜브 요약을 보다가 <b>＋ 아이디어</b>를 누르거나,<br>요약 속 체크포인트 옆 <b>＋ 담기</b>를 누르면 여기에 모여요.</div>';
+    if (!notes.length) body = '<div class="empty">아직 담은 아이디어가 없어요.<br>시황 인포그래픽이나 유튜브 요약을 보다가 <b>＋ 아이디어</b>를 누르거나,<br>요약 속 체크포인트 옆 <b>＋ 담기</b>를 누르면 여기에 모여요. 종목 차트 위의 <b>＋ 아이디어</b>는 보던 차트까지 이미지로 담아요.</div>';
     else if (!shown.length) body = '<div class="empty">조건에 맞는 아이디어가 없어요.</div>';
     else body = '<div class="notes">' + body + "</div>";
 
@@ -1091,7 +1196,99 @@
     window.scrollTo(0, keepScroll === true ? y : 0);
   }
   window.addEventListener("hashchange", function () { route(); });
-  route();
+  /** 맥 알림을 눌렀을 때 갈 곳: "#ideas" 같은 화면 주소이거나 종목 기호 (app/Sources/Notifier.swift) */
+  window.galleryGo = function (to) {
+    if (to.charAt(0) === "#") location.hash = to.slice(1);
+    else if (window.InvestKit) InvestKit.open(to);
+  };
+
+  // ---------- 업데이트가 끝나 앱이 페이지를 새로 열 때: 보던 자리와 거르기를 그대로 ----------
+  var KEEP = "dailyGallery.keep", typedAt = 0;
+  document.addEventListener("input", function () { typedAt = Date.now(); }, true);
+  /** 지금 새로 열면 안 되면 true (창을 열어 둠, 적는 중). 괜찮으면 보던 자리를 적어 둔다. 맥 앱과 windows/bridge.js가 새로 열기 전에 부른다 */
+  function uiBusy() { return !!document.querySelector("#nm, #iv-dt, .shot-big, dialog[open]") || Date.now() - typedAt < 60000; }
+  window.galleryHold = function () {
+    if (uiBusy()) return true;
+    try { sessionStorage.setItem(KEEP, JSON.stringify({ at: Date.now(), hash: location.hash, y: window.scrollY, state: state })); } catch (e) {}
+    return false;
+  };
+
+  // ---------- 폰에서 누른 것을 열어 둔 화면에도 바로 ----------
+  // 폰의 봤어요·좋아요·아이디어는 mobile/inbox.py가 DB에 넣고, 그때 아래 파일이 다시 쓰인다.
+  // 창을 보고 있는 동안 10초마다 파일을 다시 읽어 바뀐 것만 반영하고, 1분마다 폰에서 온 것이 있는지 앱에 확인을 부탁한다.
+  var pulling = 0, askedAt = 0, phone = true, PHONE_REQ = 980001;
+  function pullMarks() {
+    if (document.hidden || Date.now() - pulling < 10000 || (saving && Date.now() - savedAt < 30000)) return;
+    var t0 = pulling = Date.now(), names = ["watched", "liked", "notes"], left = names.length, got = {};
+    names.forEach(function (n) {
+      var s = document.createElement("script"); s.src = "data/" + n + ".js?t=" + t0;
+      s.onload = s.onerror = function (e) {
+        s.remove(); if (e.type === "load") got[n] = true;
+        if (--left) return;
+        pulling = 0;
+        if (savedAt < t0) takeMarks(got);  // 읽는 사이 이 화면에서 누른 것이 있으면 옛 내용일 수 있으니 다음에
+      };
+      document.head.appendChild(s);
+    });
+    if (window.pullLeave && !uiBusy()) window.pullLeave();
+  }
+  function takeSet(cur, file) {
+    var n = 0;
+    Object.keys(cur).forEach(function (k) { if (!(k in file)) { delete cur[k]; n++; } });
+    Object.keys(file).forEach(function (k) { if (!cur[k]) n++; cur[k] = file[k] || "1"; });
+    return n;
+  }
+  function noteKeys(list) { return list.map(function (x) { return [x.id, x.updated_at, x.status].join("|"); }).sort(); }
+  function takeMarks(got) {
+    if (uiBusy()) return;  // 창을 열어 두었거나 적는 중이면 다음에
+    var n = (got.watched ? takeSet(watched, window.WATCHED || {}) : 0) + (got.liked ? takeSet(liked, window.LIKED || {}) : 0);
+    if (got.notes) {
+      var had = noteKeys(notes), now = noteKeys(window.NOTES || []);
+      var diff = now.filter(function (k) { return had.indexOf(k) < 0; }).length || Math.max(0, had.length - now.length);
+      if (diff) { notes = window.NOTES.slice(); updateDue(); stockNotes(); n += diff; }
+    }
+    if (!n) return;
+    var tab = location.hash.replace(/^#/, "").split("/")[0] || startTab();
+    if (tab === "yt" || tab === "ideas") redraw();
+    else if (tab === "admin" && document.getElementById("ad-data")) renderTable();
+    toast("폰에서 누른 " + n + "개를 반영했어요");
+  }
+  /** 다시 그리되 펼쳐 둔 요약과 보던 자리는 그대로 */
+  function redraw() {
+    var cards = Array.prototype.slice.call(document.querySelectorAll("#main article[id]"));
+    var open = cards.filter(function (c) { return c.querySelector("details[open]"); }).map(function (c) { return c.id; });
+    var near = cards.filter(function (c) { return c.getBoundingClientRect().bottom > 80; }).slice(0, 20).map(function (c) { return [c.id, c.getBoundingClientRect().top]; });
+    route(true);
+    open.forEach(function (id) { var c = document.getElementById(id), d = c && c.querySelector("details"); if (d) d.open = true; });
+    if (window.scrollY > 0) near.some(function (x) {
+      var c = document.getElementById(x[0]); if (!c) return false;
+      window.scrollBy(0, c.getBoundingClientRect().top - x[1]); return true;
+    });
+  }
+  function askPhone() {
+    if (!phone || document.hidden || Date.now() - askedAt < 50000) return;
+    askedAt = Date.now();
+    window.webkit.messageHandlers.gallery.postMessage({ action: "admin", req: PHONE_REQ, payload: { op: "phone" } });
+  }
+  if (native) {
+    var adminData = window.onAdminData;
+    window.onAdminData = function (req, res) {
+      if (req === PHONE_REQ) { if (res && res.ok && !res.on) phone = false; return; }  // 폰을 연결하지 않았으면 그만 묻는다
+      if (adminData) adminData(req, res);
+    };
+    setInterval(pullMarks, 10000);
+    setInterval(askPhone, 60000);
+    ["focus", "visibilitychange"].forEach(function (k) { (k === "focus" ? window : document).addEventListener(k, function () { pullMarks(); askPhone(); }); });
+    setTimeout(askPhone, 1500);
+  }
+
+  var kept = null;
+  try { kept = JSON.parse(sessionStorage.getItem(KEEP)); sessionStorage.removeItem(KEEP); } catch (e) {}
+  if (kept && kept.hash === location.hash && Date.now() - kept.at < 60000) {
+    history.scrollRestoration = "manual";  // 다 읽은 뒤 WebKit이 제 기억대로 맨 위로 되돌리지 않게, 새로 여는 동안만
+    window.addEventListener("load", function () { setTimeout(function () { history.scrollRestoration = "auto"; }, 500); });
+    Object.assign(state, kept.state); route(true); window.scrollTo(0, kept.y);
+  } else route();
 })();
 </script>
 </body>

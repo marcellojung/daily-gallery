@@ -182,7 +182,7 @@ def newspaper(day):
 
 def notes():
     keys = ("id", "text", "quote", "status", "remind_on", "created_at", "source_type", "source_id", "source_title", "source_url")
-    return {"items": [pick(n, keys) for n in load_js("notes.js")]}
+    return {"items": [dict(pick(n, keys), text=n.get("text") or "(이미지)") for n in load_js("notes.js")]}  # 이미지는 폰으로 보내지 않는다
 
 
 def todo():
@@ -408,7 +408,8 @@ def publish(refresh=True, tick=False):
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
-            log("이미 올리는 중이에요")
+            if not tick:
+                log("이미 올리는 중이에요")
             return 0
         if os.path.exists(QR_FILE) and time.time() - os.path.getmtime(QR_FILE) > 600:
             os.remove(QR_FILE)  # 다 쓴 QR 그림은 치운다

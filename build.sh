@@ -20,11 +20,12 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSPrincipalClass</key><string>NSApplication</string>
+<key>DGNotify</key><true/>
 <key>LSApplicationCategoryType</key><string>public.app-category.finance</string>
 </dict></plist>
 PLIST
 xcrun swiftc -O -module-cache-path "$CACHE" -target arm64-apple-macosx14.0 \
-  -framework SwiftUI -framework AppKit -framework WebKit \
+  -framework SwiftUI -framework AppKit -framework WebKit -framework UserNotifications \
   "$ROOT"/app/Sources/*.swift -o "$APP/Contents/MacOS/DailyGallery"
 xcrun swift -module-cache-path "$CACHE" "$ROOT/app/tools/icon.swift" "$ROOT/.build/AppIcon.iconset"
 /usr/bin/python3 "$ROOT/app/tools/iconpack.py" "$ROOT/.build/AppIcon.iconset" "$APP/Contents/Resources/AppIcon.icns"

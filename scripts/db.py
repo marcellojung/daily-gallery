@@ -13,8 +13,9 @@
   python3 scripts/db.py csv [파일]               영상 표를 CSV로 내보내기 (기본: data/videos.csv)
   python3 scripts/db.py backup                  지금 백업 (data/backups/gallery-날짜.db, 최근 14개. 자동 실행 때 하루 한 번 알아서 함)
   python3 scripts/db.py note < JSON             내 아이디어 추가·수정·삭제 (앱의 '+ 아이디어'가 이걸 부른다)
-       {"op":"add","text":"...","source_type":"video|infographic|free","source_id":"...","source_title":"...","quote":"..."}
-       {"op":"update","id":3,"text":"...","status":"open|done"}   {"op":"delete","id":3}
+       {"op":"add","text":"...","source_type":"video|infographic|stock|free","source_id":"...","source_title":"...","quote":"...",
+        "images":["data:image/png;base64,..."]}
+       {"op":"update","id":3,"text":"...","status":"open|done","images":["남길 파일 이름", "data:..."]}   {"op":"delete","id":3}
   python3 scripts/db.py notes                   내 아이디어 목록 출력 (notes/ideas.md, data/notes.js 다시 쓰기)
   python3 scripts/db.py leave < JSON            플래너 탭 저장 (앱이 부른다): {"id":"settings|goals|wYYYY-MM-DD|t_xxx","data":{...}}
                                                 바뀔 때마다 data/leave-data.js(페이지용)를 다시 쓴다
@@ -25,13 +26,17 @@
     leave_docs(플래너 탭: 기간 설정·목표·주간 체크·할 일, id별 JSON 한 덩어리)
 
 내 아이디어는 DB에 저장되고, 바뀔 때마다 notes/ideas.md(사람이 읽는 백업, git에는 안 들어감)와
-data/notes.js(페이지용)를 다시 쓴다.
+data/notes.js(페이지용)를 다시 쓴다. 붙인 이미지는 notes/images/에 파일로 두고 DB에는 이름만 적는다.
 """
+import base64
+import binascii
 import csv
 import glob
 import json
 import re
 import os
+import secrets
+import shutil
 import sqlite3
 import sys
 from datetime import date
@@ -47,8 +52,12 @@ WATCHED_JS = os.path.join(DATA_DIR, "watched.js")
 LIKED_JS = os.path.join(DATA_DIR, "liked.js")
 NOTES_JS = os.path.join(DATA_DIR, "notes.js")
 NOTES_MD = os.path.join(ROOT, "notes", "ideas.md")
-NOTE_SOURCES = ("video", "infographic", "free")
+NOTE_SOURCES = ("video", "infographic", "stock", "free")
 NOTE_MAX = 4000
+IMG_DIR = os.path.join(ROOT, "notes", "images")
+IMG_NAME_RE = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{8}\.(png|jpg)$")
+IMG_KINDS = {"png": ("png", b"\x89PNG\r\n\x1a\n"), "jpeg": ("jpg", b"\xff\xd8\xff")}  # 데이터 주소의 종류 → (확장자, 파일 첫머리)
+IMG_COUNT, IMG_BYTES = 6, 8 * 1024 * 1024
 LEAVE_JS = os.path.join(DATA_DIR, "leave-data.js")
 LEAVE_ID_RE = re.compile(r"^(settings|goals|w\d{4}-\d{2}-\d{2}|t_[A-Za-z0-9_]{1,40})$")
 LEAVE_MAX = 20000
@@ -94,8 +103,8 @@ CREATE TABLE IF NOT EXISTS notes (
   created_at    TEXT,
   updated_at    TEXT,
   text          TEXT NOT NULL,     -- 내가 적은 아이디어
-  source_type   TEXT,              -- video | infographic | free
-  source_id     TEXT,              -- 영상ID 또는 인포그래픽 날짜
+  source_type   TEXT,              -- video | infographic | stock | free
+  source_id     TEXT,              -- 영상ID, 인포그래픽 날짜, 종목 심볼
   source_title  TEXT,
   source_url    TEXT,
   quote         TEXT,              -- 담아온 원문(요약 속 아이디어 문장 등)
@@ -127,7 +136,7 @@ def connect():
     # 두 프로세스가 동시에 처음 열어도 스키마 변경은 한 번만 한다.
     con.execute("BEGIN IMMEDIATE")
     note_cols = {r[1] for r in con.execute("PRAGMA table_info(notes)")}
-    for col in ("remind_on", "notified_on"):
+    for col in ("remind_on", "notified_on", "images"):  # images: notes/images/ 안의 파일 이름 (JSON 배열, 없으면 빈칸)
         if col not in note_cols:
             con.execute("ALTER TABLE notes ADD COLUMN " + col + " TEXT NOT NULL DEFAULT ''")
     # 예전 DB에 새 열 추가 (kind: 유튜브/블로그 구분)
@@ -178,6 +187,13 @@ def backup(force=False):
     os.replace(tmp, path)
     for old in sorted(glob.glob(os.path.join(folder, "gallery-????-??-??.db")))[:-BACKUP_KEEP]:
         os.remove(old)
+    if settings().get("backup_dir"):  # 다른 곳에 백업할 때는 아이디어에 붙인 이미지도 함께 (한 번 만든 이미지는 바뀌지 않아 없는 것만)
+        for img in glob.glob(os.path.join(IMG_DIR, "*.*")):
+            to = os.path.join(folder, "images", os.path.basename(img))
+            if not os.path.exists(to):
+                os.makedirs(os.path.dirname(to), exist_ok=True)
+                shutil.copyfile(img, to + ".tmp")
+                os.replace(to + ".tmp", to)
     return path
 
 
@@ -257,8 +273,59 @@ def export_liked(con):
 
 
 # ---------- 내 아이디어 ----------
+def _note(row):
+    d = dict(row)
+    d["images"] = json.loads(d["images"] or "[]")
+    return d
+
+
 def all_notes(con):
-    return [dict(r) for r in con.execute("SELECT * FROM notes ORDER BY created_at DESC, id DESC")]
+    return [_note(r) for r in con.execute("SELECT * FROM notes ORDER BY created_at DESC, id DESC")]
+
+
+def _save_images(items, old):
+    """화면이 보낸 이미지 목록 → 파일 이름 목록. 이미 붙어 있던 이름은 그대로 두고, 데이터 주소는 파일로 만든다.
+
+    하나라도 이상하면 새로 만든 파일을 모두 지우고 멈춘다."""
+    if not isinstance(items, list) or len(items) > IMG_COUNT:
+        raise ValueError("이미지는 %d장까지 붙일 수 있어요" % IMG_COUNT)
+    names, made = [], []
+    try:
+        for it in items:
+            if it in old:
+                names.append(it)
+                continue
+            m = re.match(r"data:image/(png|jpeg);base64,", it) if isinstance(it, str) else None
+            if not m:
+                raise ValueError("PNG나 JPG 이미지만 붙일 수 있어요")
+            if len(it) > IMG_BYTES * 4 // 3 + 64:
+                raise ValueError("이미지가 너무 커요 (한 장에 8MB까지)")
+            ext, magic = IMG_KINDS[m[1]]
+            try:
+                raw = base64.b64decode(it[m.end():], validate=True)
+            except binascii.Error:
+                raw = b""
+            if not raw.startswith(magic):
+                raise ValueError("이미지를 읽지 못했어요")
+            name = "%s-%s.%s" % (now_kst().strftime("%Y%m%d-%H%M%S"), secrets.token_hex(4), ext)
+            os.makedirs(IMG_DIR, exist_ok=True)
+            made.append(name)
+            with open(os.path.join(IMG_DIR, name), "wb") as f:
+                f.write(raw)
+            names.append(name)
+    except (ValueError, OSError):
+        drop_images(made)
+        raise
+    return names
+
+
+def drop_images(names):
+    for n in names:
+        if IMG_NAME_RE.match(n):
+            try:
+                os.remove(os.path.join(IMG_DIR, n))
+            except OSError:
+                pass
 
 
 def _clean(v, n=500):
@@ -266,7 +333,8 @@ def _clean(v, n=500):
 
 
 def note_op(con, req):
-    op = req.get("op")
+    """돌려주는 값의 _gone은 이제 쓰지 않는 이미지 이름. DB에 저장된 것을 확인한 뒤 부른 쪽이 지운다"""
+    op, gone = req.get("op"), []
     now = _now()
     reminder = req.get("remind_on", "")
     if reminder != "":
@@ -277,7 +345,7 @@ def note_op(con, req):
             raise ValueError("다시 볼 날짜를 확인해 주세요") from None
     if op == "add":
         text = _clean(req.get("text"), NOTE_MAX).strip()
-        if not text:
+        if not text and not req.get("images"):
             raise ValueError("내용이 비어 있어요")
         st = req.get("source_type") if req.get("source_type") in NOTE_SOURCES else "free"
         sid = _clean(req.get("source_id"), 80)
@@ -286,21 +354,29 @@ def note_op(con, req):
         url = _clean(req.get("source_url"), 300)
         if url and not url.startswith("https://"):
             url = ""
-        cur = con.execute("""INSERT INTO notes (created_at, updated_at, text, source_type, source_id, source_title, source_url, quote)
-                             VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-                          (now, now, text, st, sid, _clean(req.get("source_title"), 300), url, _clean(req.get("quote"), 1000)))
+        images = _save_images(req.get("images") or [], [])
+        cur = con.execute("""INSERT INTO notes (created_at, updated_at, text, source_type, source_id, source_title, source_url, quote, images)
+                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                          (now, now, text, st, sid, _clean(req.get("source_title"), 300), url, _clean(req.get("quote"), 1000), json.dumps(images) if images else ""))
         nid = cur.lastrowid
     elif op in ("update", "delete"):
         nid = int(req.get("id") or 0)
-        if not con.execute("SELECT 1 FROM notes WHERE id = ?", (nid,)).fetchone():
+        row = con.execute("SELECT * FROM notes WHERE id = ?", (nid,)).fetchone()
+        if not row:
             raise ValueError("없는 아이디어예요: %s" % nid)
+        old = _note(row)["images"]
         if op == "delete":
             con.execute("DELETE FROM notes WHERE id = ?", (nid,))
-            return {"ok": True, "deleted": nid}
+            return {"ok": True, "deleted": nid, "_gone": old}
         if "text" in req:
             text = _clean(req.get("text"), NOTE_MAX).strip()
-            if not text:
+            if not text and not req.get("images", old):
                 raise ValueError("내용이 비어 있어요")
+        if "images" in req:
+            images = _save_images(req["images"], old)
+            gone = [n for n in old if n not in images]
+            con.execute("UPDATE notes SET images = ?, updated_at = ? WHERE id = ?", (json.dumps(images) if images else "", now, nid))
+        if "text" in req:
             con.execute("UPDATE notes SET text = ?, updated_at = ? WHERE id = ?", (text, now, nid))
         if req.get("status") in ("open", "done"):
             con.execute("UPDATE notes SET status = ?, updated_at = ? WHERE id = ?", (req["status"], now, nid))
@@ -309,7 +385,7 @@ def note_op(con, req):
     if "remind_on" in req:
         con.execute("""UPDATE notes SET remind_on=?, notified_on='', updated_at=?
                        WHERE id=? AND remind_on<>?""", (reminder, now, nid, reminder))
-    return {"ok": True, "note": dict(con.execute("SELECT * FROM notes WHERE id = ?", (nid,)).fetchone())}
+    return {"ok": True, "note": _note(con.execute("SELECT * FROM notes WHERE id = ?", (nid,)).fetchone()), "_gone": gone}
 
 
 def notify_reminders(now, notify):
@@ -322,7 +398,7 @@ def notify_reminders(now, notify):
             day = now.date().isoformat()
             count = con.execute("""UPDATE notes SET notified_on=remind_on
                 WHERE status='open' AND remind_on<>'' AND remind_on<=? AND notified_on<>remind_on""", (day,)).rowcount
-            if count and not notify("다시 볼 아이디어가 %d개 있어요. 내 아이디어에서 확인하세요." % count):
+            if count and not notify("다시 볼 아이디어가 %d개 있어요. 내 아이디어에서 확인하세요." % count, go="#ideas"):
                 con.rollback()
                 return 0
             return count
@@ -352,19 +428,22 @@ def export_notes(con):
         if d != day:
             lines += ["", "## " + d, ""]
             day = d
-        body = n["text"].replace("\r", "").split("\n")
+        body = (n["text"] or "(이미지)").replace("\r", "").split("\n")
         lines.append("- [%s] %s" % ("x" if n["status"] == "done" else " ", body[0]))
         lines += ["  " + l for l in body[1:]]
         if n.get("remind_on"):
             lines.append("  다시 볼 날 · " + n["remind_on"])
         if n.get("quote"):
             lines.append("  > " + n["quote"].replace("\n", " "))
+        lines += ["  ![](images/%s)" % i for i in n["images"]]
         if n["source_type"] == "video":
             src = "%s · %s" % ("블로그" if str(n["source_id"]).startswith("nb-") else "유튜브", n["source_title"] or n["source_id"])
             if n.get("source_url"):
                 src = "[%s](%s)" % (src, n["source_url"])
         elif n["source_type"] == "infographic":
             src = "시황 인포그래픽 %s" % n["source_id"]
+        elif n["source_type"] == "stock":
+            src = "종목 · %s (%s)" % (n["source_title"], n["source_id"])
         else:
             src = n.get("source_title") or ""
             if src and n.get("source_url"):
@@ -466,6 +545,10 @@ def main(argv):
             except (ValueError, TypeError, sqlite3.Error) as exc:
                 print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
                 return 1
+            except OSError as exc:
+                print(json.dumps({"ok": False, "error": "이미지를 저장하지 못했어요: %s" % exc.strerror}, ensure_ascii=False))
+                return 1
+            drop_images(res.pop("_gone", []))
             export_notes(con)
             print(json.dumps(res, ensure_ascii=False))
         elif cmd == "leave":
@@ -481,7 +564,7 @@ def main(argv):
         elif cmd == "notes":
             export_notes(con)
             for n in all_notes(con):
-                print("%s  %s  %s" % (n["created_at"][:16], "완료" if n["status"] == "done" else "    ", n["text"].split("\n")[0][:80]))
+                print("%s  %s  %s" % (n["created_at"][:16], "완료" if n["status"] == "done" else "    ", (n["text"] or "(이미지)").split("\n")[0][:80]))
         elif cmd == "export":
             export_watched(con)
             export_notes(con)

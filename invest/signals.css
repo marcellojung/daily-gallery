@@ -11,10 +11,22 @@
 #iv-dt .sgd > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 4px 0; font-size: 13px; }
 /* 가격 알림 (invest/alerts.js) */
 #iv .al-t { border: 1px solid var(--v-ln2); background: transparent; color: var(--v-soft); border-radius: 999px; padding: 2px 12px; font-size: 12px; cursor: pointer; }
-#iv-dt .sgd > .al-f { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-start; padding: 2px 0; }
-#iv-dt .al-f label { flex: 1 1 130px; display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; color: var(--v-soft); min-width: 0; }
-#iv-dt .al-f input { width: 100%; box-sizing: border-box; background: var(--v-deep); border: 1px solid var(--v-ln2, var(--v-ln)); border-radius: 10px; color: var(--v-ink); padding: 7px 12px; font: 13.5px "Inter Tight", "Noto Sans KR", sans-serif; text-align: right; }
-#iv-dt .al-f input:focus { outline: none; border-color: var(--v-up); }
-#iv-dt .al-f button { margin-top: 21px; border: 1px solid var(--v-up); background: var(--v-up); color: var(--v-on); border-radius: 999px; padding: 7px 18px; font: 500 13px "Noto Sans KR", sans-serif; cursor: pointer; }
+#iv-dt .sgd > .al-a { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; padding: 2px 0; }
+#iv-dt .al-a > button, #iv-dt .al-f button { border: 1px solid var(--v-up); background: var(--v-up); color: var(--v-on); border-radius: 999px; padding: 7px 18px; font: 500 13px "Noto Sans KR", sans-serif; cursor: pointer; }
+#iv-dt .al-a input { flex: 1 1 170px; } #iv-dt .al-f label { flex: 1 1 130px; min-width: 0; }
+#iv-dt .al-n b { color: var(--v-ink); } #iv-dt .al-n b.up { color: var(--v-up); } #iv-dt .al-e { margin: 10px 0 6px; font-size: 13px; color: var(--v-soft); }
+#iv-dt .sgd > .sgw:has(.al-t2) { margin: 8px 0 6px; }
+#iv-dt table.al-t2 { font-size: 13px; } #iv-dt table.al-t2 th, #iv-dt table.al-t2 td { padding: 7px 8px; } #iv-dt table.al-t2 .l { text-align: left; padding-left: 22px; }
+#iv-dt table.al-t2 td:nth-child(2), #iv-dt table.al-t2 td:nth-child(3) { font-family: "Inter Tight", "Noto Sans KR", sans-serif; font-variant-numeric: tabular-nums; }
+#iv-dt table.al-t2 th:last-child, #iv-dt table.al-t2 td:last-child { width: 30px; padding-right: 0; } #iv-dt .al-h { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+#iv-dt table.al-t2 button { border: 0; background: transparent; color: var(--v-mute); font-size: 13px; width: 26px; height: 26px; border-radius: 50%; cursor: pointer; } #iv-dt table.al-t2 button:hover, #iv-dt table.al-t2 button:focus-visible { background: var(--v-hov); color: var(--v-ink); }
+#iv-dt table.al-t2 a { color: var(--v-hi); font-size: 12px; } #iv-dt table.al-t2 tr.al-now td { background: var(--v-deep); color: var(--v-soft); font-size: 12px; padding-top: 4px; padding-bottom: 4px; }
+#iv-dt .al-a input, #iv-dt .al-f input { width: 100%; box-sizing: border-box; background: var(--v-deep); border: 1px solid var(--v-ln2, var(--v-ln)); border-radius: 10px; color: var(--v-ink); padding: 7px 12px; font: 13.5px "Inter Tight", "Noto Sans KR", sans-serif; text-align: right; }
+#iv-dt .al-a input:focus, #iv-dt .al-f input:focus { outline: none; border-color: var(--v-up); }
 #iv-dt .al-f button:disabled { opacity: .5; cursor: default; }
 #iv-dt .al-n { margin: 4px 0 0; font-size: 12px; color: var(--v-mute); } #iv-dt .al-n a, #iv-dt .al-f a { color: var(--v-hi); }
+/* 텔레그램 */
+#iv .al-g { padding: 8px 10px 0; font-size: 12.5px; color: var(--v-soft); } #iv-dt .sgd > .al-g { font-size: 12.5px; color: var(--v-soft); padding: 4px 0 0; } #iv .al-g a, #iv-dt .al-g a, #iv-dt .al-tg li a { color: var(--v-hi); }
+#iv-dt .al-tg { font-size: 14px; line-height: 1.7; } #iv-dt .al-tg ol { margin: 4px 0 12px; padding-left: 20px; } #iv-dt .al-tg li { margin-bottom: 6px; } #iv-dt .al-tg small { color: var(--v-mute); } #iv-dt .al-tg p { margin: 6px 0; }
+#iv-dt .al-tg code { background: var(--v-deep); border-radius: 6px; padding: 1px 6px; font-size: 13px; -webkit-user-select: all; user-select: all; } #iv-dt .al-tg .al-f { display: flex; gap: 8px; align-items: flex-start; } #iv-dt .al-tg .al-f button { flex: none; }
+#iv-dt .al-tg .al-f input { text-align: left; }

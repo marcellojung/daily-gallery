@@ -48,23 +48,24 @@ body.iv-on .bar { max-width: 1440px; }
 #iv .fk a:hover { color: var(--v-ink); }
 #iv .fk a.on { background: var(--up); color: var(--v-on); font-weight: 700; }
 #iv .fk a.on b { color: var(--v-on2); }
-#iv .go { display: flex; align-items: center; flex: 1 1 280px; min-width: 220px; background: var(--deep); border: 1px solid var(--ln); border-radius: 999px; overflow: hidden; }
+#iv .go { display: flex; align-items: center; flex: 1 1 170px; min-width: 170px; background: var(--deep); border: 1px solid var(--ln); border-radius: 999px; overflow: hidden; }
 #iv .go:focus-within { border-color: var(--up); }
 #iv .go span { color: var(--up); padding: 0 6px 0 14px; font-weight: 700; }
 #iv .go input { flex: 1; min-width: 0; background: transparent; border: 0; color: var(--v-ink); font: 13px "Noto Sans KR", sans-serif; padding: 7px 4px; outline: none; }
 #iv .go input::placeholder { color: var(--v-mute); }
 #iv .go button { border: 0; background: var(--up); color: var(--v-on); font: 700 12.5px var(--num); padding: 8px 14px; cursor: pointer; }
-#iv .clock { font-size: 12.5px; color: var(--soft); white-space: nowrap; }
+#iv .clock { font-size: 12.5px; color: var(--soft); white-space: nowrap; font-variant-numeric: tabular-nums; } /* 숫자 폭이 초마다 달라지면 줄이 떨어졌다 올라온다 */
 #iv .clock b { font-family: var(--num); color: var(--v-ink); font-weight: 500; }
 
 /* 상태줄 */
-#iv .stat { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 10px 4px 6px; font-size: 12.5px; color: var(--soft); }
+#iv .stat { font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 10px 4px 6px; font-size: 12.5px; color: var(--soft); }
 #iv .light { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 #iv .light i { width: 7px; height: 7px; border-radius: 50%; background: var(--v-dot); display: inline-block; }
 #iv .light.open i { background: var(--up); box-shadow: 0 0 0 3px rgba(var(--v-up-rgb), .18); }
 #iv .light.pre i, #iv .light.post i { background: var(--hi); }
 #iv .light b { color: var(--v-ink); font-weight: 500; }
-#iv .stat .sp { flex: 1; }
+#iv .stat .from { flex: 1 1 0; min-width: 0; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* 자리가 모자라면 이것부터 줄어서, 받는 동안 줄이 밀리지 않게 */
+#iv .stat .rf { min-width: 116px; } /* '받는 중…'으로 바뀌어도 같은 폭 */
 #iv .rf { border: 1px solid var(--ln2); background: var(--p); color: var(--hi); font: 12.5px "Noto Sans KR", sans-serif; padding: 4px 12px; border-radius: 999px; cursor: pointer; }
 #iv .rf:hover { border-color: var(--up); }
 #iv .rf:disabled { opacity: .6; cursor: default; }
@@ -74,7 +75,7 @@ body.iv-on .bar { max-width: 1440px; }
 
 /* 흐르는 시세 띠 (인포그래픽 상단 지수 띠처럼) */
 #iv .tape { overflow: hidden; white-space: nowrap; background: var(--p); border: 1px solid var(--ln); border-radius: 12px; margin: 4px 0 14px; }
-#iv .tape > div { display: inline-block; padding: 8px 0; animation: ivtape 90s linear infinite; }
+#iv .tape > div { display: inline-block; padding: 8px 0; animation: ivtape 90s linear infinite; /* 길이와 시작 자리는 invest.js의 tape()가 정함 */ }
 #iv .tape:hover > div { animation-play-state: paused; }
 #iv .tape span.t { display: inline-block; margin: 0 14px; font-size: 14px; font-weight: 700; color: var(--v-ink); }
 #iv .tape span.t b { color: var(--soft); font-weight: 500; font-family: "Noto Sans KR", sans-serif; font-size: 12.5px; margin-right: 8px; }
@@ -272,6 +273,12 @@ body.iv-on .bar { max-width: 1440px; }
 #iv-dt .seg button { border: 0; background: transparent; color: var(--v-soft); font: 12px "Noto Sans KR", sans-serif; padding: 3px 14px; border-radius: 999px; cursor: pointer; }
 #iv-dt .seg button.on { background: var(--v-up); color: var(--v-on); font-weight: 700; }
 #iv-dt .rgi { font-size: 12.5px; color: var(--v-soft); }
+#iv-dt .idb, #iv .vc-top .vs-n .vc-idea { border: 1px solid var(--v-up); background: transparent; color: var(--v-up); border-radius: 999px; padding: 3px 14px; font: 500 12.5px "Noto Sans KR", sans-serif; cursor: pointer; }
+#iv-dt .idb { margin-left: auto; } #iv-dt .idb:hover, #iv .vc-top .vs-n .vc-idea:hover { background: var(--v-up); color: var(--v-on); }
+/* 종목 창의 내 아이디어 */
+#iv-dt .nts h4 a { color: var(--v-hi); } #iv-dt .sgd > .nt { display: flex; flex-wrap: nowrap; gap: 10px; align-items: flex-start; padding: 6px 0; }
+#iv-dt .nt time { flex: none; color: var(--v-mute); font: 500 12px/1.7 "Inter Tight", sans-serif; } #iv-dt .nt > div { flex: 1; min-width: 0; } #iv-dt .nt p { margin: 0 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+#iv-dt .nt.done p { color: var(--v-mute); text-decoration: line-through; } #iv-dt .nt > button { flex: none; border: 0; background: transparent; color: var(--v-mute); font: 12px "Noto Sans KR", sans-serif; padding: 2px 6px; border-radius: 6px; cursor: pointer; } #iv-dt .nt > button:hover { background: var(--v-hov); color: var(--v-ink); }
 #iv-dt .rgi b { font: 600 13px "Inter Tight", -apple-system, sans-serif; }
 #iv-dt #iv-dtc { min-height: 120px; }
 #iv-dt .rgw { margin: 0; padding: 48px 0; text-align: center; color: var(--v-mute); font-size: 13px; }

@@ -1,12 +1,25 @@
 import SwiftUI
 import AppKit
+import UserNotifications
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
-    func applicationDidFinishLaunching(_ notification: Notification) { NSApp.activate(ignoringOtherApps: true) }
+    // 알림을 눌러 켜진 것이면 다 켜지기 전에 받을 곳을 정해 두어야 어떤 알림이었는지 온다
+    func applicationWillFinishLaunching(_ notification: Notification) { UNUserNotificationCenter.current().delegate = Notifier.shared }
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.activate(ignoringOtherApps: true)
+        Notifier.shared.ask()
+    }
 }
 
-@main struct DailyGalleryApp: App {
+@main enum Start {
+    static func main() {
+        if CommandLine.arguments.dropFirst().first == "--notify" { NotifyCommand.run() }
+        DailyGalleryApp.main()
+    }
+}
+
+struct DailyGalleryApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @StateObject private var model = GalleryModel()
 

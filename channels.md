@@ -12,7 +12,7 @@
 - 안될공학 | https://www.youtube.com/@unrealtech | UCeN2YeJcBCRJoXgzF_OU3qw
 - IT의 신 이형수 | https://www.youtube.com/@GODofIT_official | UCQW05vzztAlwV54WL3pjGBQ
 # - BZCF | https://www.youtube.com/@B_ZCF | UCWgXoKQ4rl7SY9UHuAwxvzQ
-# - ARBTY | https://www.youtube.com/@ARBTY19 | 
+- ARBTY | https://www.youtube.com/@ARBTY19 | 
 - 머니코믹스 | https://www.youtube.com/channel/UCJo6G1u0e_-wS-JQn3T-zEw | UCJo6G1u0e_-wS-JQn3T-zEw
 - 슈카월드 | https://www.youtube.com/@syukaworld | UCsJ6RuBiTVWRX156FVbeaGg
 - 조코딩 | https://www.youtube.com/@jocoding | UCQNE2JmbasNYbjGAcuBiRRg

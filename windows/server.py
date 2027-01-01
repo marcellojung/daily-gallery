@@ -34,7 +34,7 @@ IDLE, FIRST = 20, 120           # 창이 하나도 없으면 이만큼 뒤에 �
 UI = ("admin", "invest", "leave", "newsstand")
 PAGES = [re.compile(p) for p in (
     r"index\.html", r"(?:%s)/[\w.-]+\.(?:js|css)" % "|".join(UI), r"newsstand/fonts/[\w.-]+\.woff2", r"docs/manual\.html", r"docs/screenshots/[\w.-]+\.png",
-    r"data/[\w-]+\.js", r"data/newsstand/[\w-]+\.js", r"infographics/[\w-]+\.html", r"windows/(?:bridge\.js|app\.ico)")]
+    r"data/[\w-]+\.js", r"data/newsstand/[\w-]+\.js", r"infographics/[\w-]+\.html", r"notes/images/[\w-]+\.(?:png|jpg)", r"windows/(?:bridge\.js|app\.ico)")]
 TARGETS = {"youtube": ("지금 업데이트", "업데이트 시작…"), "retry": ("실패한 것 다시 수집", "실패한 채널 다시 수집 시작…"),
            "rebuild": ("다시 읽기", "저장된 파일 다시 읽는 중…"), "subs": ("자막 다시 받기", "자막 다시 받는 중…")}
 ID = re.compile(r"^[A-Za-z0-9_-]{6,80}$")

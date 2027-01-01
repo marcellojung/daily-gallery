@@ -71,7 +71,7 @@ class Run(unittest.TestCase):
             B.fetch_youtube.last_status[0] = "ok" if self.subs[0] else "none"
             return self.subs
 
-        for target, name, new in ((B, "conf", lambda: {"channel_id": "UC", "title": "[모닝브리핑]", "dir": d}), (B, "STATE", d + "/state.json"), (B, "ask", ask), (B, "mac_notify", self.told.append),
+        for target, name, new in ((B, "conf", lambda: {"channel_id": "UC", "title": "[모닝브리핑]", "dir": d}), (B, "STATE", d + "/state.json"), (B, "ask", ask), (B, "mac_notify", lambda text, go: self.told.append(text)),
                                   (B.viewsig, "LOG", d + "/log.json"), (B.viewsig, "BRIEF", d + "/brief.json"), (B.viewsig, "RULES", "20261228"), (B.viewsig, "asof", lambda _d: self.calc),
                                   (B.fetch_youtube, "read_feed", feed), (B.fetch_youtube, "fetch_transcript", sub), (B.fetch_youtube, "find_ytdlp", lambda: "x")):
             p = mock.patch.object(target, name, new)

@@ -39,6 +39,7 @@ struct GalleryWebView: NSViewRepresentable {
         context.coordinator.onUpdate = onUpdate
         context.coordinator.onSchedule = onSchedule
         context.coordinator.setState(stateJSON, on: web)
+        Notifier.shared.web = web
         load(web)
         return web
     }
@@ -52,7 +53,7 @@ struct GalleryWebView: NSViewRepresentable {
             load(web)
         } else if context.coordinator.lastToken != reloadToken {
             context.coordinator.lastToken = reloadToken
-            web.reloadFromOrigin()
+            context.coordinator.reload(web)
         }
         context.coordinator.setState(stateJSON, on: web)
     }
@@ -90,9 +91,69 @@ struct GalleryWebView: NSViewRepresentable {
             web.evaluateJavaScript("window.onUpdateState && window.onUpdateState(\(lastState))", completionHandler: nil)
         }
 
+        func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { Notifier.shared.ready = false }
+
         // 페이지를 (다시) 읽으면 현재 상태를 한 번 더 알려준다
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             push(to: webView)
+            Notifier.shared.ready = true
+            guard cover != nil else { return }
+            // 글꼴까지 자리를 잡은 다음에 보여 준다
+            webView.callAsyncJavaScript("await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1500))]); await new Promise(r => setTimeout(r, 60))",
+                                        arguments: [:], in: nil, in: .page) { [weak self] _ in self?.uncover() }
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { uncover() }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { uncover() }
+
+        // MARK: 새로 읽기
+        // 그냥 다시 열면 잠깐 하얗게 비고, 글꼴이 바뀌며 줄이 어긋나고, 맨 위로 튄다. 다 그려질 때까지 보던 화면을 그림으로 덮어 둔다.
+
+        private var cover: NSImageView?
+        private var waiting = false
+
+        /// 업데이트가 끝나 자료가 바뀌었을 때. 창을 열어 두었거나 적는 중이면 끝날 때까지 미룬다 (index.html의 galleryHold)
+        func reload(_ web: WKWebView) {
+            guard !waiting else { return }
+            waiting = true
+            ask(web)
+        }
+
+        private func ask(_ web: WKWebView) {
+            web.evaluateJavaScript("!!(window.galleryHold && window.galleryHold())") { [weak self, weak web] hold, _ in
+                guard let self = self, let web = web else { return }
+                if (hold as? Bool) == true {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self, weak web] in if let web = web { self?.ask(web) } }
+                    return
+                }
+                self.waiting = false
+                // 보이지 않는 창은 덮을 까닭이 없고, 이미 덮여 있으면 그대로 둔다
+                guard self.cover == nil, web.window?.occlusionState.contains(.visible) == true else { web.reload(); return }
+                let shot = WKSnapshotConfiguration()
+                shot.afterScreenUpdates = false
+                web.takeSnapshot(with: shot) { [weak self, weak web] image, _ in
+                    guard let web = web else { return }
+                    if let image = image { self?.cover(web, with: image) }
+                    web.reload()
+                }
+            }
+        }
+
+        private func cover(_ web: WKWebView, with image: NSImage) {
+            let view = NSImageView(frame: web.bounds)
+            view.image = image
+            view.imageScaling = .scaleAxesIndependently
+            view.autoresizingMask = [.width, .height]
+            web.addSubview(view)
+            cover = view
+            // 인터넷이 느려 다 읽지 못해도 오래 덮어 두지는 않는다
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self, weak view] in if let view = view, self?.cover === view { self?.uncover() } }
+        }
+
+        private func uncover() {
+            guard let view = cover else { return }
+            cover = nil
+            NSAnimationContext.runAnimationGroup({ $0.duration = 0.15; view.animator().alphaValue = 0 }, completionHandler: { view.removeFromSuperview() })
         }
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {

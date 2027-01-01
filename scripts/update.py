@@ -140,7 +140,7 @@ def notify(items):
     for key, text in items:
         if sent.get(key) == today:
             continue
-        if mac_notify(text):
+        if mac_notify(text, go="#admin"):
             sent[key] = today
             print("알림: " + text, flush=True)
     save_json(NOTIFY_PATH, sent)

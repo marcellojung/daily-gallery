@@ -7,6 +7,7 @@
       {"op": "save", "values": {"market_period_sec": 60, ...}}
       {"op": "logs", "name": "fetch.log", "lines": 200}
       {"op": "run", "what": "market" | "kis-check" | "names" | "newsstand"}
+      {"op": "phone"}  폰에서 누른 것이 왔는지 지금 확인 (폰 앱을 연결한 맥에서만)
       {"op": "newsstand", "force": false}  뉴스 스탠드 오늘 호가 없으면 만들기 (뉴스 스탠드 탭이 부름)
 설정 항목은 common.SETTINGS_SCHEMA에 있고, 값은 settings.json에 저장한다(모르는 키는 그대로 둠).
 화면에서 바로 쓰는 몇 가지(탭 보이기, 첫 화면, 시세 주기)는 data/settings.js로도 옮겨 적는다.
@@ -19,6 +20,7 @@ import os
 import plistlib
 import shutil
 import sqlite3
+import subprocess
 import sys
 import time
 from datetime import datetime, timedelta
@@ -352,6 +354,26 @@ def manual(how):
     return {"ok": True, "message": "다운로드 폴더에 저장했어요", "path": dest}
 
 
+PHONE = os.path.join(ROOT, "mobile")
+PHONE_AGENT = os.path.expanduser("~/Library/LaunchAgents/local.dailygallery.mobile.plist")
+
+
+def phone_check():
+    """폰에서 누른 것이 있으면 지금 받게 한다. 5분마다 도는 mobile/publish.py --tick을 한 번 당겨 시작만 하고 기다리지 않는다"""
+    if osdep.WIN or not (os.path.exists(os.path.join(PHONE, ".token")) and os.path.exists(PHONE_AGENT)):
+        return {"ok": True, "on": False}
+    try:
+        if time.time() - os.path.getmtime(os.path.join(PHONE, ".tick.json")) < 45:
+            return {"ok": True, "on": True, "started": False}
+    except OSError:
+        pass
+    env = dict(os.environ, PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin")
+    with open(os.path.join(PHONE, "publish.log"), "ab") as out:
+        subprocess.Popen([sys.executable, os.path.join(PHONE, "publish.py"), "--tick"], cwd=ROOT, env=env,
+                         stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True)
+    return {"ok": True, "on": True, "started": True}
+
+
 def handle(req):
     op = req.get("op") or "status"
     if op == "status":
@@ -365,6 +387,8 @@ def handle(req):
         return logs(req.get("name"), req.get("lines"))
     if op == "manual":
         return manual(req.get("how") or "save")
+    if op == "phone":  # 폰에서 누른 것이 왔는지 지금 확인 — 화면을 보고 있는 동안 index.html이 부름
+        return phone_check()
     if op == "newsstand":
         import newsstand
         return newsstand.ensure_today(force=bool(req.get("force")))

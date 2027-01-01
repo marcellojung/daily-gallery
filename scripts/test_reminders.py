@@ -30,7 +30,7 @@ class ReminderTest(unittest.TestCase):
 
     def test_schedule(self):
         def run(day, ok=True, hour=9):
-            return db.notify_reminders(datetime(2026, 12, day, hour), lambda _: ok)
+            return db.notify_reminders(datetime(2026, 12, day, hour), lambda _, go: ok and go == '#ideas')
         self.assertEqual(self.change(remind_on='2026-12-10')['text'], '기존 메모')
         self.assertEqual(run(9), 0)
         self.assertEqual(run(10, hour=7), 0)
